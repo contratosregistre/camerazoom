@@ -39,7 +39,7 @@ const c=$('c'),x=c.getContext('2d'),g=$('fx').getContext('2d'),raw=mk(768,1024),
 const vid=document.createElement('video');vid.muted=true;vid.playsInline=true;
 let still=null,stream,face='environment',z=1,ratio=.75,mode='foto',busy=false,orig,result,blob,torch=false,grid=true,stab=false,guide=true,useAI=true,delay=0,ox=0,oy=0,roll=null,tap=null,mask=null,det=null,seg=null,scene=null,goal=null,dir=null;
 const msg=t=>$('msg').textContent=t;
-function size(){const h=Math.round(W/ratio);for(const k of[raw,c,$('guide')]){k.width=W;k.height=h}document.querySelector('.f').style.aspectRatio=ratio;mask=scene=dir=null}
+function size(){const h=Math.round(W/ratio);for(const k of[raw,c,$('guide')]){k.width=W;k.height=h}document.querySelector('.f').style.aspectRatio=ratio;mask=scene=null;if(typeof advice!=='undefined')advice=null}
 function draw(){
  const s=still||vid,w=s.videoWidth||s.width,h=s.videoHeight||s.height;if(!w)return;
  let cw=Math.min(w,h*ratio)/z,ch=cw/ratio;if(stab&&!still){cw*=.88;ch*=.88}
@@ -66,57 +66,89 @@ function segment(k){
   mask=mk(w,h);mask.getContext('2d').putImageData(d,0,0);
  });
 }
-// análise da cena: objetos reconhecidos + áreas que se destacam
+// direção de foto: objetos, pose, luz e fundo, com conselhos estáveis
+const small=mk(320,427),sm=small.getContext('2d',{willReadFrequently:true});
+let pose=null,cand='',hits=0,advice=null,jump=0,locked=false;
+function shrink(){const h=Math.round(320/ratio);if(small.height!==h)small.height=h;sm.drawImage(raw,0,0,320,h);return small}
+let tpl=null;
+function track(){
+ const w=small.width,h=small.height,d=sm.getImageData(0,0,w,h).data,R=20;
+ const patch=(cx,cy)=>{const p=[];for(let y=-R;y<R;y+=4)for(let X=-R;X<R;X+=4)p.push(d[((Math.min(h-1,Math.max(0,cy+y)))*w+Math.min(w-1,Math.max(0,cx+X)))*4+1]);const m=p.reduce((a,b)=>a+b)/p.length;return p.map(v=>v-m)};
+ const x0=tap.x*w|0,y0=tap.y*h|0;
+ if(!tpl){tpl=patch(x0,y0);return}
+ let best=1e9,bx=x0,by=y0;
+ for(let y=y0-60;y<=y0+60;y+=4)for(let X=x0-60;X<=x0+60;X+=4){if(X<0||y<0||X>=w||y>=h)continue;const p=patch(X,y);let v=0;for(let i=0;i<p.length;i++)v+=Math.abs(p[i]-tpl[i]);v/=p.length;if(v<best){best=v;bx=X;by=y}}
+ if(best>30){tap=tpl=scene=null;advice={t:'Perdi o assunto. Toque nele de novo'};return}
+ tap={x:bx/w,y:by/h};const n=patch(bx,by);tpl=tpl.map((v,i)=>v*.9+n[i]*.1);
+}
 function analyze(){
- const w=48,h=Math.round(w/ratio),k=mk(w,h),o=k.getContext('2d',{willReadFrequently:true});o.drawImage(raw,0,0,w,h);
- const d=o.getImageData(0,0,w,h).data,av=[0,0,0];for(let i=0;i<d.length;i+=4)for(let j=0;j<3;j++)av[j]+=d[i+j]/(w*h);
- const s=[];let mean=0;for(let i=0;i<d.length;i+=4){const v=Math.hypot(d[i]-av[0],d[i+1]-av[1],d[i+2]-av[2]);s.push(v);mean+=v/(w*h)}
- let sx=0,sy=0,sum=0,xx=0,yy=0;const pts=[];s.forEach((v,i)=>{const q=Math.max(0,v-mean*1.5);if(q){const X=(i%w+.5)/w,Y=((i/w|0)+.5)/h;sx+=X*q;sy+=Y*q;sum+=q;pts.push([X,Y,q])}});
- let r=null;
- if(sum>200){sx/=sum;sy/=sum;for(const[X,Y,q]of pts){xx+=q*(X-sx)**2/sum;yy+=q*(Y-sy)**2/sum}r={x:sx,y:sy,w:Math.min(1,3.2*Math.sqrt(xx)),h:Math.min(1,3.2*Math.sqrt(yy))}}
- const list=det?det.detect(raw).detections.map(e=>{const b=e.boundingBox;return{x:(b.originX+b.width/2)/raw.width,y:(b.originY+b.height/2)/raw.height,w:b.width/raw.width,h:b.height/raw.height,n:e.categories[0].categoryName}}):[];
- if(tap)r=list.find(b=>Math.abs(b.x-tap.x)<b.w/2&&Math.abs(b.y-tap.y)<b.h/2)||{x:tap.x,y:tap.y,w:.3,h:.3};
- else if(list.length){
-  const big=list.filter(b=>b.w*b.h>.03),person=big.find(b=>b.n==='person');
-  if(person)r=person;else if(big.length){const l=Math.min(...big.map(b=>b.x-b.w/2)),R=Math.max(...big.map(b=>b.x+b.w/2)),t=Math.min(...big.map(b=>b.y-b.h/2)),B=Math.max(...big.map(b=>b.y+b.h/2));r={x:(l+R)/2,y:(t+B)/2,w:R-l,h:B-t}}
- }
- if(r&&scene){r={...r};for(const a of['x','y','w','h'])r[a]=scene[a]*.5+r[a]*.5}
- scene=r;
+ shrink();const w=small.width,h=small.height;
+ if(tap){track();if(!tap)return}
+ const list=det?det.detect(small).detections.map(e=>{const b=e.boundingBox;return{x:(b.originX+b.width/2)/w,y:(b.originY+b.height/2)/h,w:b.width/w,h:b.height/h,n:e.categories[0].categoryName}}):[];
+ const pick=tap?list.find(b=>Math.abs(b.x-tap.x)<b.w/2&&Math.abs(b.y-tap.y)<b.h/2)||{x:tap.x,y:tap.y,w:.3,h:.3}:list.filter(b=>b.n==='person'?b.w*b.h>.03:b.w*b.h>.12&&Math.hypot(b.x-.5,b.y-.5)<.25).sort((a,b)=>(b.n==='person')-(a.n==='person')||b.w*b.h-a.w*a.h)[0];
+ if(!pick){if(++jump>4){scene=null;advice={t:'Toque no que você quer fotografar'}}return}
+ // suaviza e ignora pulos momentâneos
+ if(scene&&Math.hypot(pick.x-scene.x,pick.y-scene.y)>.25&&++jump<3)return;
+ if(!scene||jump>=3)scene={...pick};else for(const k of['x','y','w','h']){const d=pick[k]-scene[k];if(Math.abs(d)>.015)scene[k]+=d*.3}
+ scene.n=pick.n;jump=0;
+ const lm=pick.n==='person'&&pose?pose.detect(small).landmarks[0]:null;
+ const px=sm.getImageData(0,0,w,h).data;let inL=0,inN=0,outL=0,outN=0,edges=0;
+ for(let y=0;y<h;y+=4)for(let X=0;X<w-4;X+=4){const i=(y*w+X)*4,l=px[i+1];if(Math.abs(X/w-scene.x)<scene.w/2&&Math.abs(y/h-scene.y)<scene.h/2){inL+=l;inN++}else{outL+=l;outN++;if(Math.abs(l-px[i+17])>30)edges++}}
+ decide(lm,(inL+outL)/(inN+outN),inN?inL/inN:128,outN?outL/outN:128,outN?edges/outN:0);
+}
+function decide(lm,light,sub,bg,clutter){
+ const vis=i=>lm&&lm[i]&&lm[i].visibility>.6,area=scene.w*scene.h;
+ let fx=scene.x,fy=scene.y,gx=.5,gy=.5,person=scene.n==='person';
+ const third=v=>v<.5?1/3:2/3;
+ if(person&&vis(0)){ // olhos no terço superior, espaço para onde a pessoa olha
+  const eyes=vis(2)&&vis(5);fx=lm[0].x;fy=eyes?(lm[2].y+lm[5].y)/2:lm[0].y;gy=1/3;
+  const turn=vis(7)&&vis(8)?lm[0].x-(lm[7].x+lm[8].x)/2:0;
+  gx=Math.abs(turn)>.015?(turn>0?1/3:2/3):mode==='retrato'?.5:Math.abs(fx-.5)<.1?.5:third(fx);
+ }else if(!person&&area<.2&&Math.abs(fx-.5)>.12){gx=third(fx);gy=Math.abs(fy-.5)>.12?third(fy):.5}
+ const dx=fx-gx,dy=fy-gy,m=Math.hypot(dx,dy),top=scene.y-scene.h/2;
+ const cut=lm&&[[27,28,'Mostre os pés ou corte acima do joelho'],[25,26,'Não corte no joelho: aproxime ou afaste']].find(([a,b])=>[a,b].some(i=>vis(i)&&lm[i].y>.94&&lm[i].y<1.03));
+ const zoom=Math.max(1,Math.min(5,z*Math.sqrt((person?.3:.22)/area)));
+ let t=null;
+ if(light<45)t='Pouca luz: chegue perto de uma janela ou lâmpada';
+ else if(bg-sub>60)t='Contraluz: vire para a luz bater no assunto';
+ else if(roll!==null&&Math.abs(roll)>3&&Math.abs(roll)<30)t='Endireite o celular';
+ else if(cut)t=cut[2];
+ else if(person&&top<.02&&area<.6)t='Deixe um respiro acima da cabeça';
+ else if(area<.08)t=`Use ${zoom.toFixed(1)}× de zoom ou aproxime-se`;
+ else if(area>.8)t='Afaste um pouco';
+ else if(m>(locked?.13:.08))t=Math.abs(dx)>Math.abs(dy)?(dx<0?'Vire um pouco à esquerda':'Vire um pouco à direita'):(dy<0?'Incline um pouco para cima':'Incline um pouco para baixo');
+ else if(vis(11)&&vis(12)&&mode==='retrato'&&Math.abs(lm[11].y-lm[12].y)<.01&&Math.abs(lm[11].x-lm[12].x)>.45)t='Pose: peça para girar um ombro de leve';
+ else if(mode==='retrato'&&clutter>.3)t='Fundo poluído: mude um passo de lado';
+ const tip=t||'✓ Perfeito, pode tirar',ok=!t;
+ // só troca o conselho depois de 3 leituras iguais
+ if(tip===cand)hits++;else{cand=tip;hits=1}
+ if(hits>=3||!advice){advice={t:tip,ok};locked=ok}
+ Object.assign(advice,{fx,fy,gx,gy,arrow:/Vire|Incline/.test(advice.t)});
 }
 function overlay(){
  const k=$('guide'),o=k.getContext('2d'),w=k.width,h=k.height;o.clearRect(0,0,w,h);o.lineWidth=2;o.strokeStyle='#fff5';
  if(grid)for(const i of[1,2]){o.beginPath();o.moveTo(w*i/3,0);o.lineTo(w*i/3,h);o.moveTo(0,h*i/3);o.lineTo(w,h*i/3);o.stroke()}
  if(tap){o.strokeStyle='#ffd60a';o.strokeRect(tap.x*w-60,tap.y*h-60,120,120)}
- let t='',ok=false;
- if(guide&&scene){
-  const person=scene.n==='person',big=scene.w*scene.h>.3;
-  const opts=big?[[.5,.5]]:person?[[1/3,.45],[.5,.45],[2/3,.45]]:[[.5,.5],[1/3,1/3],[2/3,1/3],[1/3,2/3],[2/3,2/3]];
-  const dist=p=>Math.hypot(p[0]-scene.x,p[1]-scene.y),near=[...opts].sort((a,b)=>dist(a)-dist(b))[0];
-  if(!goal||dist(goal)>dist(near)+.12)goal=near;
-  const dx=scene.x-goal[0],dy=scene.y-goal[1],m=Math.hypot(dx,dy),area=scene.w*scene.h,tilt=roll!==null&&Math.abs(roll)>3&&Math.abs(roll)<30;
-  ok=m<.07&&!tilt&&area>.05&&area<.85;
-  const col=ok?'#30d158':'#ffd60a',gx=goal[0]*w,gy=goal[1]*h;o.strokeStyle=o.fillStyle=col;o.lineWidth=5;
-  o.beginPath();o.arc(gx,gy,34,0,7);o.stroke();o.beginPath();o.arc(scene.x*w,scene.y*h,11,0,7);o.fill();
-  if(ok){o.lineWidth=14;o.strokeRect(0,0,w,h);t='✓ Perfeito, pode tirar'}
-  else if(m>=.07){
-   o.setLineDash([12,10]);o.beginPath();o.moveTo(scene.x*w,scene.y*h);o.lineTo(gx,gy);o.stroke();o.setLineDash([]);
-   o.save();o.translate(w/2,h*.78);o.rotate(Math.atan2(dy*h,dx*w));const b=Math.sin(Date.now()/150)*8;o.beginPath();o.moveTo(60+b,0);o.lineTo(-30+b,-42);o.lineTo(-10+b,0);o.lineTo(-30+b,42);o.fill();o.restore();
-   t=(Math.abs(dx)>Math.abs(dy)?(dx<0?'Vire à esquerda':'Vire à direita'):(dy<0?'Incline para cima':'Incline para baixo'))+` · ${Math.round(m*100)}%`;
-  }else t=tilt?'Endireite o celular':area<=.05?'Aproxime-se':'Afaste um pouco';
+ const a=guide?advice:null;
+ if(a){
+  if(a.ok){o.strokeStyle='#30d158';o.lineWidth=14;o.strokeRect(0,0,w,h)}
+  if(a.fx!==undefined&&scene){o.strokeStyle=o.fillStyle=a.ok?'#30d158':'#ffd60a';o.lineWidth=5;o.beginPath();o.arc(a.gx*w,a.gy*h,34,0,7);o.stroke();o.beginPath();o.arc(a.fx*w,a.fy*h,10,0,7);o.fill();
+   if(a.arrow){o.save();o.translate(w/2,h*.78);o.rotate(Math.atan2((a.fy-a.gy)*h,(a.fx-a.gx)*w));o.beginPath();o.moveTo(56,0);o.lineTo(-28,-38);o.lineTo(-10,0);o.lineTo(-28,38);o.fill();o.restore()}}
  }
- if(ok&&!overlay.was)navigator.vibrate?.(40);overlay.was=ok;$('tip').hidden=!t;$('tip').textContent=t;$('tip').style.background=ok?'#30d158':'#000b';
+ if(a?.ok&&!overlay.was)navigator.vibrate?.(40);overlay.was=a?.ok;$('tip').hidden=!a;if(a){$('tip').textContent=a.t;$('tip').style.background=a.ok?'#30d158':'#000b'}
 }
-let last=0;
+let last=0,seen=0,turn=0;
 (function loop(t){
- if(!busy&&(still||vid.videoWidth)){
-  draw();if(t-last>300){last=t;if(guide||mode==='retrato')analyze();if(mode==='retrato')segment(raw)}
-  if(mode==='retrato'&&mask)portrait(raw,c);else x.drawImage(raw,0,0);overlay();
- }
- requestAnimationFrame(loop)
+ requestAnimationFrame(loop);
+ if(busy||t-last<32||!(still||vid.videoWidth))return;last=t;
+ draw();
+ if(t-seen>350){seen=t;turn^=1;if(mode==='retrato'&&turn)segment(shrink());else if(guide)analyze()}
+ if(mode==='retrato'&&mask)portrait(raw,c);else x.drawImage(raw,0,0);overlay();
 })(0);
 (async()=>{try{
  const B='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',m=await import(B+'/+esm'),fs=await m.FilesetResolver.forVisionTasks(B+'/wasm'),M='https://storage.googleapis.com/mediapipe-models/';
  det=await m.ObjectDetector.createFromOptions(fs,{baseOptions:{modelAssetPath:M+'object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite'},scoreThreshold:.35,runningMode:'IMAGE'});
+ pose=await m.PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:M+'pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'IMAGE'});
  seg=await m.InteractiveSegmenter.createFromOptions(fs,{baseOptions:{modelAssetPath:M+'interactive_segmenter/magic_touch/float32/1/magic_touch.tflite'},outputConfidenceMasks:true,outputCategoryMask:false});
 }catch(e){console.error(e);msg('Parte da análise de cena não carregou.')}})();
 function setZ(v){z=Math.max(1,Math.min(200,v));scene=null;const near=[1,2,5,10].filter(n=>n<=z+.01).pop();[...$('zoom').children].forEach(b=>{const on=+b.dataset.z===near;b.className=on?'on':'';b.textContent=on?+z.toFixed(1)+'×':b.dataset.z})}
@@ -125,7 +157,7 @@ const f=document.querySelector('.f'),p=new Map();let d0=0,moved=false,start0;
 f.onpointerdown=e=>{if(e.target.tagName!=='CANVAS'||busy)return;p.set(e.pointerId,e);d0=0;moved=false;start0=e};
 f.onpointermove=e=>{if(!p.has(e.pointerId))return;p.set(e.pointerId,e);if(Math.hypot(e.clientX-start0.clientX,e.clientY-start0.clientY)>10)moved=true;if(p.size===2){const[a,b]=[...p.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(d0)setZ(z*d/d0);d0=d;moved=true}};
 f.onpointerup=f.onpointercancel=e=>{if(!p.delete(e.pointerId)||moved||e.type!=='pointerup')return;sensors();
- const r=f.getBoundingClientRect();tap={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};scene=null;
+ const r=f.getBoundingClientRect();tap={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};scene=advice=tpl=null;
  const s=$('sun');s.hidden=false;s.style.left=(tap.x>.7?tap.x*r.width-140:tap.x*r.width-10)+'px';s.style.top=tap.y*r.height-12+'px';
  stream?.getVideoTracks()[0].applyConstraints({advanced:[{pointsOfInterest:[tap]}]}).catch(()=>{});
  clearTimeout(f.t);f.t=setTimeout(()=>s.hidden=true,4000);
@@ -152,7 +184,7 @@ function sensors(){
 function stop(){stream?.getTracks().forEach(t=>t.stop());torch=false;$('flash').classList.remove('on')}
 async function start(){
  stop();still=null;
- try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:face,width:{ideal:4096},height:{ideal:3072}}});vid.srcObject=stream;await vid.play();msg('')}
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:face,width:{ideal:1920},height:{ideal:1440}}});vid.srcObject=stream;await vid.play();msg('')}
  catch{msg('Câmera indisponível. Toque no quadrado à esquerda para abrir uma foto.')}
 }
 $('flash').onclick=async()=>{try{const tr=stream.getVideoTracks()[0];if(!tr.getCapabilities?.().torch)throw 0;await tr.applyConstraints({advanced:[{torch:!torch}]});torch=!torch;$('flash').classList.toggle('on',torch)}catch{msg('Flash indisponível neste navegador.')}};
