@@ -1,165 +1,119 @@
-<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Câmera Macro 200x</title>
-<meta name="claude:search" content="Câmera com zoom digital de até 200x e tratamento de foto em estilo macro. A pessoa fotografa, aproxima e compara o antes e depois. Visual escuro com anel de foco âmbar.">
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Câmera Macro</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
 <style>
-:root{color-scheme:dark;--bg:#07090a;--fg:#eef1ec;--mu:#98a39b;--ac:#ffb52e;--sf:#151a1b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-html{scroll-padding-top:env(safe-area-inset-top,0px)}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
-main{max-width:480px;margin:auto;padding:12px}
-h1{font-size:1.25rem;margin:4px 0 10px}
-.v{position:relative;aspect-ratio:3/4;background:var(--sf);border-radius:18px;overflow:hidden;touch-action:none}
-canvas{width:100%;height:100%;display:block}
-#ring{position:absolute;width:84px;height:84px;border:2px solid var(--ac);border-radius:50%;transform:translate(-50%,-50%);left:50%;top:50%;pointer-events:none}
-#z{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:#000a;color:var(--ac);padding:2px 14px;border-radius:20px;font-weight:700;font-size:1.3rem}
-input[type=range]{width:100%;accent-color:var(--ac);height:34px}
-.r{display:flex;gap:8px;margin:6px 0;flex-wrap:wrap}
-button{flex:1;min-height:46px;border:0;border-radius:12px;background:var(--sf);color:var(--fg);font:inherit;font-weight:600}
-button.p{background:var(--ac);color:#1b1200}button:disabled{opacity:.45}
-button:focus-visible{outline:2px solid var(--fg)}
-p{color:var(--mu);margin:8px 0;font-size:.9rem}[hidden]{display:none!important}
-</style></head><body><main>
-<h1>Câmera Macro 200x</h1>
-<div class="v" id="v"><canvas id="c" width="900" height="1200"></canvas><div id="ring"></div><div id="z">1×</div></div>
-<div id="cam">
-<input id="s" type="range" min="0" max="1000" value="0" aria-label="Zoom">
-<div class="r" id="q"></div>
-<div class="r"><button id="open" class="p">Tirar ou escolher foto</button><button id="live">Visor ao vivo</button></div>
-<div class="r"><button id="flash" disabled aria-pressed="false">Flash: ligue o visor</button></div>
-<input id="obj" placeholder="O que é? Opcional, ex.: parafuso" aria-label="Nome do objeto" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #333;background:var(--sf);color:var(--fg);font:inherit">
-<div class="r"><button id="shot" class="p" disabled>Capturar e refazer com IA</button></div>
-</div>
-<div id="res" hidden>
-<label>Antes ↔ depois<input id="ab" type="range" min="0" max="100" value="100"></label>
-<div class="r"><button id="back">Nova foto</button><button id="save" class="p" hidden>Salvar foto</button></div>
-</div>
-<p id="msg" role="status">Tire uma foto, ajuste o zoom e toque na imagem para escolher o ponto de foco.</p>
-<p>A IA recria texturas, então detalhes podem não ser reais. A foto é enviada a um servidor público gratuito no Hugging Face, com cota diária limitada.</p>
-<input id="f" type="file" accept="image/*" capture="environment" hidden>
-</main>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#000;color:#fff;font:15px -apple-system,system-ui,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+button{border:0;background:none;color:inherit;font:inherit;padding:8px}
+header{display:flex;justify-content:space-between;align-items:center;padding:4px 16px}
+header input{width:55%;background:#1c1c1e;border:0;border-radius:18px;color:#fff;padding:8px 14px;font:inherit;text-align:center}
+#view{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;touch-action:none}
+.f{position:relative;height:100%;max-width:100%;aspect-ratio:3/4}canvas{width:100%;height:100%;display:block;object-fit:contain}
+#fx{position:absolute;inset:0;pointer-events:none}
+#zoom{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:6px;background:#0006;border-radius:30px;padding:4px}
+#zoom button{width:38px;height:38px;padding:0;border-radius:50%;background:#0008;font-size:12px;font-weight:600}
+#zoom button.on{color:#ffd60a;transform:scale(1.15)}
+#msg{text-align:center;min-height:20px;margin:6px 12px;font-size:13px;color:#ffd60a}
+footer{height:110px;display:flex;align-items:center;justify-content:space-between;padding:0 26px}
+.s{width:54px;height:54px;border-radius:50%;background:#1c1c1e;font-size:22px;padding:0}
+#thumb{border-radius:8px;object-fit:cover;width:54px;height:54px;background:#1c1c1e}
+#shot{width:76px;height:76px;border-radius:50%;border:4px solid #fff;padding:4px}
+#shot::after{content:"";display:block;width:100%;height:100%;border-radius:50%;background:#fff}
+#shot:active::after{transform:scale(.88)}#shot:disabled{opacity:.35}
+.act{flex:1;margin:0 6px;border-radius:26px;background:#1c1c1e;padding:15px;font-weight:600}.y{background:#ffd60a;color:#000}
+</style></head><body>
+<header><button id="flash" aria-label="Flash" disabled>⚡︎ Off</button><input id="obj" placeholder="O que é? (opcional)"><button id="lib">Álbum</button></header>
+<div id="view"><div class="f"><canvas id="c" width="768" height="1024"></canvas><canvas id="fx" width="384" height="512"></canvas>
+<div id="zoom"></div></div></div>
+<p id="msg" role="status"></p>
+<footer id="cam"><img id="thumb" alt="Última foto"><button id="shot" aria-label="Tirar foto" disabled></button><button id="flip" class="s" aria-label="Trocar câmera">⟲</button></footer>
+<footer id="res" hidden><button class="act" id="back">Nova foto</button><button class="act" id="cmp">Ver original</button><button class="act y" id="save">Salvar</button></footer>
+<input id="file" type="file" accept="image/*" hidden>
 <script>
-const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),W=900,H=1200;
-let src=null,vid=null,stream=null,z=1,fx=.5,fy=.5,before,after,done=false,area,full=null;
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),g=$('fx').getContext('2d'),W=768,H=1024;
+let vid=document.createElement('video'),still=null,stream,face='environment',z=1,busy=false,orig,result,blob,torch=false;
+vid.muted=true;vid.playsInline=true;
 const msg=t=>$('msg').textContent=t;
-function dims(){return src===vid?[vid.videoWidth,vid.videoHeight]:[src.width,src.height]}
 function draw(){
- if(done||!src)return;
- const[w,h]=dims();if(!w)return;
- let bw=Math.min(w,h*W/H),bh=bw*H/W;
- const cw=bw/z,ch=bh/z;
- const sx=Math.max(0,Math.min(w-cw,fx*w-cw/2)),sy=Math.max(0,Math.min(h-ch,fy*h-ch/2));
- area=[sx,sy,cw,ch];x.imageSmoothingQuality='high';x.drawImage(src,sx,sy,cw,ch,0,0,W,H);
+ const s=still||vid,w=s.videoWidth||s.width,h=s.videoHeight||s.height;if(!w)return;
+ const cw=Math.min(w,h*.75)/z,ch=cw/.75;x.drawImage(s,(w-cw)/2,(h-ch)/2,cw,ch,0,0,W,H);
 }
-function setZ(v,fromSlider){
- z=Math.max(1,Math.min(200,v));
- if(!fromSlider)$('s').value=Math.log(z)/Math.log(200)*1000;
- $('z').textContent=(z<10?z.toFixed(1).replace('.0',''):Math.round(z))+'×';draw();
-}
-$('s').oninput=e=>setZ(200**(e.target.value/1000),true);
-[1,5,20,50,100,200].forEach(n=>{const b=document.createElement('button');b.textContent=n+'×';b.style.minWidth='44px';b.onclick=()=>setZ(n);$('q').append(b)});
-const pts=new Map();let pd=0,moved=false;
-const dist=()=>{const[a,b]=[...pts.values()];return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
-$('v').onpointerdown=e=>{pts.set(e.pointerId,e);moved=false;if(pts.size==2)pd=dist()};
-$('v').onpointermove=e=>{
- const o=pts.get(e.pointerId);if(!o||done||!src)return;
- const r=c.getBoundingClientRect();pts.set(e.pointerId,e);
- if(pts.size==2){const d=dist();if(pd)setZ(z*d/pd);pd=d;moved=true;return}
- const[w,h]=dims(),bw=Math.min(w,h*W/H);
- fx=Math.max(0,Math.min(1,fx-(e.clientX-o.clientX)/r.width*bw/z/w));
- fy=Math.max(0,Math.min(1,fy-(e.clientY-o.clientY)/r.height*(bw*H/W)/z/h));
- if(Math.abs(e.clientX-o.clientX)+Math.abs(e.clientY-o.clientY)>1)moved=true;draw();
-};
-$('v').onpointerup=$('v').onpointercancel=e=>{pts.delete(e.pointerId);pd=0};
-$('open').onclick=()=>$('f').click();
-function stop(){$('flash').disabled=true;$('flash').textContent='Flash: ligue o visor';stream?.getTracks().forEach(t=>t.stop());stream=null}
-$('f').onchange=async e=>{
- const file=e.target.files[0];if(!file)return;
- try{const b=await createImageBitmap(file,{imageOrientation:'from-image'});stop();src=b;fx=fy=.5;$('shot').disabled=false;setZ(z);msg('Arraste para enquadrar e use dois dedos para aproximar.')}
- catch{msg('Não consegui abrir essa imagem. Tente outra, em JPEG ou PNG.')}
- e.target.value='';
-};
-$('live').onclick=async()=>{
+(function loop(){if(!busy)draw();requestAnimationFrame(loop)})();
+function setZ(v){z=Math.max(1,Math.min(200,v));[...$('zoom').children].forEach(b=>{const on=+b.dataset.z===[1,2,5,10,50,200].filter(n=>n<=z+.01).pop();b.className=on?'on':'';b.textContent=on?(+z.toFixed(1))+'×':b.dataset.z})}
+[1,2,5,10,50,200].forEach(n=>{const b=document.createElement('button');b.dataset.z=n;b.onclick=()=>setZ(n);$('zoom').append(b)});setZ(1);
+const p=new Map();let d0=0;
+$('view').onpointerdown=e=>{p.set(e.pointerId,e);d0=0};
+$('view').onpointermove=e=>{if(!p.has(e.pointerId)||busy)return;p.set(e.pointerId,e);if(p.size===2){const[a,b]=[...p.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(d0)setZ(z*d/d0);d0=d}};
+$('view').onpointerup=$('view').onpointercancel=e=>{p.delete(e.pointerId);d0=0};
+function stop(){stream?.getTracks().forEach(t=>t.stop());torch=false;$('flash').textContent='⚡︎ Off';$('flash').disabled=true}
+async function start(){
+ stop();still=null;
  try{
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:3840}}});
-  vid=document.createElement('video');vid.muted=true;vid.playsInline=true;vid.srcObject=stream;await vid.play();
-  src=vid;$('shot').disabled=false;
-  const tr=stream.getVideoTracks()[0],tem=!!tr.getCapabilities?.().torch;
-  $('flash').disabled=!tem;$('flash').textContent=tem?'Ligar flash':'Flash indisponível no visor';
-  let on=false;$('flash').onclick=async()=>{try{await tr.applyConstraints({advanced:[{torch:!on}]});on=!on;$('flash').textContent=on?'Desligar flash':'Ligar flash';$('flash').setAttribute('aria-pressed',on)}catch{msg('Este navegador não deixou acender o flash. Use o flash da câmera do celular em “Tirar ou escolher foto”.')}};
-msg('Visor ligado.');
-  (function loop(){if(stream&&src===vid){draw();requestAnimationFrame(loop)}})();
- }catch{stop();msg('O visor ao vivo não está disponível aqui. Use “Tirar ou escolher foto”, que abre a câmera do celular.')}
-};
-function blur(data,r){
- const a=document.createElement('canvas');a.width=W;a.height=H;const g=a.getContext('2d');
- const s=document.createElement('canvas');s.width=W/r;s.height=H/r;const sg=s.getContext('2d');
- const t=document.createElement('canvas');t.width=W;t.height=H;t.getContext('2d').putImageData(data,0,0);
- sg.imageSmoothingQuality=g.imageSmoothingQuality='high';sg.drawImage(t,0,0,s.width,s.height);g.drawImage(s,0,0,W,H);
- return g.getImageData(0,0,W,H);
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:face,width:{ideal:4096},height:{ideal:3072}}});
+  vid.srcObject=stream;await vid.play();$('shot').disabled=false;msg('');
+  $('flash').disabled=!stream.getVideoTracks()[0].getCapabilities?.().torch;
+ }catch{msg('Câmera indisponível. Toque em “Álbum” para tirar ou escolher a foto.')}
 }
-function process(img,p){
- const d=img.data,soft=blur(img,2).data,far=blur(img,7).data,o=new ImageData(W,H),q=o.data;
- for(let y=0,i=0;y<H;y++)for(let X=0;X<W;X++,i+=4){
-  const m=Math.min(1,Math.max(0,(Math.hypot((X-W/2)/W,(y-H/2)/H)-.24)/.3))*p.fundo;
-  let px=[0,1,2].map(k=>{
-   const det=d[i+k]-soft[i+k];
-   const v=Math.abs(det)<p.ruido?soft[i+k]+det*.3:d[i+k]+det*p.nitidez;
-   return (v-128)*p.contraste+128;
-  });
-  const l=px[0]*.3+px[1]*.59+px[2]*.11;
-  for(let k=0;k<3;k++){let v=l+(px[k]-l)*p.saturacao;q[i+k]=v*(1-m)+far[i+k]*m}
-  q[i+3]=255;
- }
- return o;
+$('flash').onclick=async()=>{try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:!torch}]});torch=!torch;$('flash').textContent=torch?'⚡︎ On':'⚡︎ Off'}catch{msg('Este navegador não permite o flash aqui.')}};
+$('flip').onclick=()=>{face=face==='user'?'environment':'user';start()};
+$('lib').onclick=()=>{if(!busy)$('file').click()};
+$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const b=await createImageBitmap(f,{imageOrientation:'from-image'});stop();still=b;setZ(1);$('shot').disabled=false;msg('Ajuste o zoom e toque no botão branco.')}catch{msg('Não consegui abrir essa imagem.')}};
+// ondas de nanopartículas
+let anim=0;
+function particles(){
+ const P=Array.from({length:1400},()=>({x:Math.random()*384,y:Math.random()*512,r:Math.random()*1.6+.4}));
+ const t0=performance.now();
+ (function f(t){
+  const s=(t-t0)/1000;g.clearRect(0,0,384,512);g.fillStyle='#0005';g.fillRect(0,0,384,512);g.globalCompositeOperation='lighter';
+  for(const q of P){
+   const d=Math.hypot(q.x-192,q.y-256),k=Math.max(0,Math.sin(d/28-s*4))**3,dx=Math.sin(q.y/40+s*2)*8*k,dy=Math.cos(q.x/40+s*2)*8*k;
+   g.fillStyle=`hsla(${190+d/5},100%,75%,${.08+k*.9})`;g.beginPath();g.arc(q.x+dx,q.y+dy,q.r*(1+k),0,7);g.fill();
+  }
+  g.globalCompositeOperation='source-over';anim=requestAnimationFrame(f);
+ })(t0);
 }
-const lim=(v,a,b,d)=>Number.isFinite(+v)?Math.max(a,Math.min(b,+v)):d;
+function calm(){cancelAnimationFrame(anim);g.clearRect(0,0,384,512)}
+const toBlob=cv=>new Promise(ok=>cv.toBlob(ok,'image/jpeg',.95));
+const pedido=()=>{const n=$('obj').value.trim();return `Redo this photo as a high-resolution professional macro photograph shot with a 100mm macro lens and soft side lighting${n?`. The subject is: ${n}`:''}. Keep exactly the same object, pose, framing, shape, colors, marks and imperfections. Restore sharpness and real texture, without smoothing, beautifying or adding anything.`};
+async function flux(Client,handle_file,input){
+ const app=await Client.connect('black-forest-labs/FLUX.2-klein-4B'),api=await app.view_api(),ep=['/infer','/generate'].find(n=>api.named_endpoints[n]);
+ if(!ep)throw new Error('o servidor mudou a interface');
+ const r=await app.predict(ep,{prompt:pedido(),input_images:[{image:handle_file(input),caption:null}],mode_choice:'Distilled (4 steps)',seed:42,randomize_seed:true,width:W,height:H,num_inference_steps:4,guidance_scale:1,prompt_upsampling:false});
+ return r.data[0].url;
+}
+async function qwen(Client,handle_file,input){
+ const app=await Client.connect('multimodalart/Qwen-Image-Edit-Fast');
+ const r=await app.predict('/infer',{image:handle_file(input),prompt:pedido(),seed:42,randomize_seed:true,true_guidance_scale:1,num_inference_steps:8,rewrite_prompt:true});
+ return r.data[0].url;
+}
 $('shot').onclick=async()=>{
- draw();
- if(src===vid){const k=document.createElement('canvas');k.width=vid.videoWidth;k.height=vid.videoHeight;k.getContext('2d').drawImage(vid,0,0);src=k;stop();draw()}
- done=true;$('shot').disabled=true;before=x.getImageData(0,0,W,H);
- msg('A IA está refazendo a foto. Pode levar um minuto ou mais…');
- const t=document.createElement('canvas');t.width=768;t.height=1024;t.getContext('2d').drawImage(c,0,0,768,1024);
- const erros=[];let nota='';
- async function qwen(Client,handle_file){
-  const app=await Client.connect('multimodalart/Qwen-Image-Edit-Fast');
-  const input=await new Promise(ok=>t.toBlob(ok,'image/jpeg',.95));
-  const nome=$('obj').value.trim();
-  const prompt=`Identify the main object in this photo${nome?` (it is: ${nome})`:''} and recreate it as a real professional macro photograph taken with a 100mm macro lens. Keep exactly the same object, shape, proportions, colors, position, angle, scratches and marks. Do not add or remove parts. Tack-sharp focus, realistic material texture, soft diffused studio lighting, natural colors, shallow depth of field, clean softly blurred background. Photorealistic, not a 3D render, no oversharpening, no smooth plastic look.`;
-  const r=await app.predict('/infer',{image:handle_file(input),prompt,seed:42,randomize_seed:true,true_guidance_scale:1,num_inference_steps:8,rewrite_prompt:true});
-  const out=r.data[0];
-  return out.url;
- }
- async function flux(Client,handle_file){
-  const app=await Client.connect('black-forest-labs/FLUX.2-klein-4B');
-  const api=await app.view_api(),ep=['/infer','/generate'].find(n=>api.named_endpoints[n]);
-  if(!ep)throw new Error('o servidor mudou a interface');
-  const input=await new Promise(ok=>t.toBlob(ok,'image/jpeg',.95));
-  const nome=$('obj').value.trim();
-  const prompt=`Redo this photo as a high-resolution professional macro photograph shot with a 100mm macro lens and soft side lighting${nome?`. The subject is: ${nome}`:''}. Keep exactly the same object, pose, framing, shape, colors, marks and imperfections. Restore sharpness and real texture, without smoothing, beautifying or adding anything.`;
-  const r=await app.predict(ep,{prompt,input_images:[{image:handle_file(input),caption:null}],mode_choice:'Distilled (4 steps)',seed:42,randomize_seed:true,width:768,height:1024,num_inference_steps:4,guidance_scale:1,prompt_upsampling:false});
-  return r.data[0].url;
- }
+ draw();busy=true;$('shot').disabled=true;stop();$('zoom').hidden=true;
+ orig=x.getImageData(0,0,W,H);const input=await toBlob(c);particles();msg('Processando…');
+ const erros=[];blob=null;
  try{
   const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm');
-  for(const[nome,fn]of[['FLUX.2 klein',flux],['Qwen',qwen]]){
-   try{
-    msg(`A IA (${nome}) está refazendo a foto. Pode levar um minuto ou mais…`);
-    const res=await fetch(await fn(Client,handle_file));if(!res.ok)throw new Error('download '+res.status);
-    full=await res.blob();x.drawImage(await createImageBitmap(full),0,0,W,H);nota=`Foto refeita com ${nome}. Confira se o objeto continua fiel.`;break;
-   }catch(e){console.error(e);erros.push(`${nome}: ${e?.message||e?.title||JSON.stringify(e)}`)}
+  for(const fn of[flux,qwen]){
+   try{const r=await fetch(await fn(Client,handle_file,input));if(!r.ok)throw new Error('download '+r.status);const b=await r.blob(),i=await createImageBitmap(b);c.width=i.width;c.height=i.height;x.drawImage(i,0,0);blob=b;break}
+   catch(e){console.error(e);erros.push(e?.message||e?.title||'falha')}
   }
- }catch(e){erros.push('Conexão: '+(e?.message||e))}
- if(nota)after=x.getImageData(0,0,W,H);
- else{
-  after=process(before,{nitidez:.9,ruido:8,contraste:1.08,saturacao:1.1,fundo:.6});x.putImageData(after,0,0);
-  full=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.95));
-  nota='A IA falhou, então esta é a foto só com filtros. Erro: '+erros.join(' | ').slice(0,300);
- }
- $('cam').hidden=true;$('res').hidden=false;$('ring').hidden=true;$('ab').value=100;$('save').hidden=false;msg(nota);
+ }catch(e){erros.push(e?.message||'sem conexão')}
+ calm();
+ if(blob)msg('Foto refeita por IA. Detalhes podem ter sido recriados.');
+ else{blob=input;msg('A IA falhou; esta é a original. '+erros.join(' | ').slice(0,200))}
+ result=x.getImageData(0,0,c.width,c.height);$('thumb').src=URL.createObjectURL(blob);
+ $('cam').hidden=true;$('res').hidden=false;
 };
-$('ab').oninput=e=>{x.putImageData(before,0,0);x.putImageData(after,0,0,0,0,W*e.target.value/100,H)};
-$('back').onclick=()=>{done=false;$('cam').hidden=false;$('res').hidden=true;$('ring').hidden=false;$('shot').disabled=false;draw();msg('Pronto para outra.')};
-$('save').onclick=()=>{const l=document.createElement('a');l.href=URL.createObjectURL(full);l.download='macro-2k.'+(full.type.includes('png')?'png':'jpg');l.click()};
-x.fillStyle='#151a1b';x.fillRect(0,0,W,H);
+let showing=false;
+function show(o){showing=o;const im=o?orig:result;c.width=im.width;c.height=im.height;x.putImageData(im,0,0);$('cmp').textContent=o?'Ver resultado':'Ver original'}
+$('cmp').onclick=()=>show(!showing);
+$('back').onclick=()=>{show(false);c.width=W;c.height=H;busy=false;$('zoom').hidden=false;$('res').hidden=true;$('cam').hidden=false;start()};
+$('save').onclick=async()=>{
+ const f=new File([blob],`macro-${Date.now()}.${blob.type.includes('png')?'png':blob.type.includes('webp')?'webp':'jpg'}`,{type:blob.type||'image/jpeg'});
+ if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')msg('Não abriu o compartilhamento. Segure a imagem para salvar.')}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();msg('Foto baixada.');
+};
+start();
 </script></body></html>
