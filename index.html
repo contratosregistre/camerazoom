@@ -130,15 +130,19 @@ $('shot').onclick=async()=>{
   const out=r.data[0];
   return out.url;
  }
- async function finegrain(Client,handle_file){
-  const app=await Client.connect('finegrain/finegrain-image-enhancer');
+ async function flux(Client,handle_file){
+  const app=await Client.connect('black-forest-labs/FLUX.2-klein-4B');
+  const api=await app.view_api(),ep=['/infer','/generate'].find(n=>api.named_endpoints[n]);
+  if(!ep)throw new Error('o servidor mudou a interface');
   const input=await new Promise(ok=>t.toBlob(ok,'image/jpeg',.95));
-  const r=await app.predict('/process',{input_image:handle_file(input),prompt:'natural professional macro photograph, sharp focus, realistic texture',negative_prompt:'blurry, noise, plastic, oversharpened',seed:42,upscale_factor:2,controlnet_scale:.8,controlnet_decay:1,condition_scale:5,tile_width:112,tile_height:144,denoise_strength:.3,num_inference_steps:18,solver:'DDIM'});
-  return (Array.isArray(r.data[0])?r.data[0][1]:r.data[1]).url;
+  const nome=$('obj').value.trim();
+  const prompt=`Redo this photo as a high-resolution professional macro photograph shot with a 100mm macro lens and soft side lighting${nome?`. The subject is: ${nome}`:''}. Keep exactly the same object, pose, framing, shape, colors, marks and imperfections. Restore sharpness and real texture, without smoothing, beautifying or adding anything.`;
+  const r=await app.predict(ep,{prompt,input_images:[{image:handle_file(input),caption:null}],mode_choice:'Distilled (4 steps)',seed:42,randomize_seed:true,width:768,height:1024,num_inference_steps:4,guidance_scale:1,prompt_upsampling:false});
+  return r.data[0].url;
  }
  try{
   const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm');
-  for(const[nome,fn]of[['Qwen',qwen],['Finegrain',finegrain]]){
+  for(const[nome,fn]of[['FLUX.2 klein',flux],['Qwen',qwen]]){
    try{
     msg(`A IA (${nome}) está refazendo a foto. Pode levar um minuto ou mais…`);
     const res=await fetch(await fn(Client,handle_file));if(!res.ok)throw new Error('download '+res.status);
