@@ -24,10 +24,16 @@ footer{height:110px;display:flex;align-items:center;justify-content:space-betwee
 #shot::after{content:"";display:block;width:100%;height:100%;border-radius:50%;background:#fff}
 #shot:active::after{transform:scale(.88)}#shot:disabled{opacity:.35}
 .act{flex:1;margin:0 6px;border-radius:26px;background:#1c1c1e;padding:15px;font-weight:600}.y{background:#ffd60a;color:#000}
+#tools,#modes{display:flex;justify-content:center;gap:6px;font-size:12px;font-weight:600}
+#tools button{background:#1c1c1e;border-radius:14px;padding:5px 10px}#tools .on,#modes .on{color:#ffd60a}
+#guide{position:absolute;inset:0;pointer-events:none}#tip{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:#000a;border-radius:14px;padding:4px 12px;white-space:nowrap;font-size:13px}
+input[type=range]{width:60%;margin:0 auto;accent-color:#ffd60a}
 </style></head><body>
 <header><button id="flash" aria-label="Flash" disabled>⚡︎ Off</button><input id="obj" placeholder="O que é? (opcional)"><button id="lib">Álbum</button></header>
+<div id="tools"><button id="grid">Grade</button><button id="timer">Timer 0s</button><button id="asp">4:3</button><button id="stab">Estabilizar</button><button id="ai" class="on">Guia</button></div>
 <div id="view"><div class="f"><canvas id="c" width="768" height="1024"></canvas><canvas id="fx" width="384" height="512"></canvas>
-<div id="zoom"></div></div></div>
+<canvas id="guide" width="768" height="1024"></canvas><div id="tip" hidden></div><div id="zoom"></div></div></div>
+<input id="ev" type="range" min="-50" max="50" value="0" aria-label="Exposição"><div id="modes"><button data-m="retrato">RETRATO</button><button data-m="foto" class="on">FOTO</button><button data-m="quad">QUADRADO</button></div>
 <p id="msg" role="status"></p>
 <footer id="cam"><img id="thumb" alt="Última foto"><button id="shot" aria-label="Tirar foto" disabled></button><button id="flip" class="s" aria-label="Trocar câmera">⟲</button></footer>
 <footer id="res" hidden><button class="act" id="back">Nova foto</button><button class="act" id="cmp">Ver original</button><button class="act y" id="save">Salvar</button></footer>
@@ -37,11 +43,16 @@ const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),g=$('fx').ge
 let vid=document.createElement('video'),still=null,stream,face='environment',z=1,busy=false,orig,result,blob,torch=false;
 vid.muted=true;vid.playsInline=true;
 const msg=t=>$('msg').textContent=t;
+let ratio=.75,stab=false,ox=0,oy=0,grid=false,delay=0,mode='foto',guide=true,box=null,det=null,roll=null;
 function draw(){
  const s=still||vid,w=s.videoWidth||s.width,h=s.videoHeight||s.height;if(!w)return;
- const cw=Math.min(w,h*.75)/z,ch=cw/.75;x.drawImage(s,(w-cw)/2,(h-ch)/2,cw,ch,0,0,W,H);
+ let cw=Math.min(w,h*ratio)/z,ch=cw/ratio;if(stab&&!still){cw*=.88;ch*=.88}
+ const sx=Math.max(0,Math.min(w-cw,(w-cw)/2+ox*cw)),sy=Math.max(0,Math.min(h-ch,(h-ch)/2+oy*ch));
+ x.drawImage(s,sx,sy,cw,ch,0,0,c.width,c.height);
+ const e=+$('ev').value/100;if(e){x.globalCompositeOperation=e>0?'screen':'multiply';const v=Math.round(e>0?e*255:(1+e)*255);x.fillStyle=`rgb(${v},${v},${v})`;x.fillRect(0,0,c.width,c.height);x.globalCompositeOperation='source-over'}
 }
-(function loop(){if(!busy)draw();requestAnimationFrame(loop)})();
+function size(){const h=Math.round(768/ratio);for(const k of[c,$('guide')]){k.width=768;k.height=h}document.querySelector('.f').style.aspectRatio=ratio}
+(function loop(){if(!busy){draw();overlay()}requestAnimationFrame(loop)})();
 function setZ(v){z=Math.max(1,Math.min(200,v));[...$('zoom').children].forEach(b=>{const on=+b.dataset.z===[1,2,5,10,50,200].filter(n=>n<=z+.01).pop();b.className=on?'on':'';b.textContent=on?(+z.toFixed(1))+'×':b.dataset.z})}
 [1,2,5,10,50,200].forEach(n=>{const b=document.createElement('button');b.dataset.z=n;b.onclick=()=>setZ(n);$('zoom').append(b)});setZ(1);
 const p=new Map();let d0=0;
@@ -61,6 +72,63 @@ $('flash').onclick=async()=>{try{await stream.getVideoTracks()[0].applyConstrain
 $('flip').onclick=()=>{face=face==='user'?'environment':'user';start()};
 $('lib').onclick=()=>{if(!busy)$('file').click()};
 $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const b=await createImageBitmap(f,{imageOrientation:'from-image'});stop();still=b;setZ(1);$('shot').disabled=false;msg('Ajuste o zoom e toque no botão branco.')}catch{msg('Não consegui abrir essa imagem.')}};
+function overlay(){
+ const k=$('guide'),o=k.getContext('2d'),W=k.width,H=k.height;o.clearRect(0,0,W,H);o.lineWidth=2;o.strokeStyle='#fff6';
+ if(grid)for(const i of[1,2]){o.beginPath();o.moveTo(W*i/3,0);o.lineTo(W*i/3,H);o.moveTo(0,H*i/3);o.lineTo(W,H*i/3);o.stroke()}
+ if(roll!==null&&Math.abs(roll)<30){o.save();o.translate(W/2,H/2);o.rotate(-roll*Math.PI/180);o.strokeStyle=Math.abs(roll)<1.5?'#ffd60a':'#fff9';o.beginPath();o.moveTo(-70,0);o.lineTo(70,0);o.stroke();o.restore()}
+ let t='';
+ if(guide&&box){
+  const cx=box.x+box.w/2,cy=box.y+box.h/2,pts=mode==='foto'?[[.5,.5],[1/3,1/3],[2/3,1/3],[1/3,2/3],[2/3,2/3]]:[[.5,.45]];
+  const[px,py]=pts.sort((a,b)=>Math.hypot(a[0]-cx,a[1]-cy)-Math.hypot(b[0]-cx,b[1]-cy))[0],area=box.w*box.h;
+  t=area<.1?'Aproxime-se':area>.8?'Afaste um pouco':Math.abs(cx-px)>.08?(cx<px?'← Vire para a esquerda':'Vire para a direita →'):Math.abs(cy-py)>.08?(cy<py?'↑ Incline para cima':'↓ Incline para baixo'):'✓ Enquadramento ideal';
+  o.strokeStyle=t[0]==='✓'?'#30d158':'#ffd60a';o.lineWidth=4;o.strokeRect(box.x*W,box.y*H,box.w*W,box.h*H);o.beginPath();o.arc(px*W,py*H,18,0,7);o.stroke();
+ }
+ if(roll!==null&&Math.abs(roll)>4&&Math.abs(roll)<30&&guide)t='Endireite o celular';
+ $('tip').hidden=!t;$('tip').textContent=t;
+}
+(async()=>{
+ try{
+  const B='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',m=await import(B+'/+esm'),fs=await m.FilesetResolver.forVisionTasks(B+'/wasm');
+  det=await m.ObjectDetector.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite'},scoreThreshold:.35,runningMode:'IMAGE'});
+  setInterval(()=>{if(busy||!guide&&mode!=='retrato')return;const d=det.detect(c).detections.map(d=>d.boundingBox).sort((a,b)=>b.width*b.height-a.width*a.height)[0];box=d?{x:d.originX/c.width,y:d.originY/c.height,w:d.width/c.width,h:d.height/c.height}:null},350);
+ }catch(e){console.error(e);msg('O guia de enquadramento não carregou.')}
+})();
+let asked=false;
+function sensors(){
+ if(asked)return;asked=true;
+ const on=()=>{
+  addEventListener('deviceorientation',e=>{if(e.gamma!==null&&Math.abs(e.beta)>45)roll=e.gamma});
+  addEventListener('devicemotion',e=>{const r=e.rotationRate;if(!r||!stab)return;ox=Math.max(-.07,Math.min(.07,ox*.92-(r.beta||0)*.00012));oy=Math.max(-.07,Math.min(.07,oy*.92-(r.alpha||0)*.00012))});
+ };
+ const P=window.DeviceMotionEvent?.requestPermission;
+ P?DeviceMotionEvent.requestPermission().then(r=>{if(r==='granted')on()}).catch(()=>{}):on();
+}
+$('grid').onclick=()=>{grid=!grid;$('grid').className=grid?'on':'';sensors()};
+$('timer').onclick=()=>{delay={0:3,3:10,10:0}[delay];$('timer').textContent=`Timer ${delay}s`};
+$('stab').onclick=()=>{stab=!stab;ox=oy=0;$('stab').className=stab?'on':'';sensors()};
+$('ai').onclick=()=>{guide=!guide;$('ai').className=guide?'on':'';sensors()};
+function setAsp(n){if(busy)return;$('asp').textContent=n;ratio={'4:3':.75,'1:1':1,'16:9':.5625}[n];size()}
+$('asp').onclick=()=>setAsp({'4:3':'16:9','16:9':'1:1','1:1':'4:3'}[$('asp').textContent]);
+[...$('modes').children].forEach(b=>b.onclick=()=>{if(busy)return;mode=b.dataset.m;[...$('modes').children].forEach(o=>o.className=o===b?'on':'');setAsp(mode==='quad'?'1:1':'4:3')});
+function bokeh(){
+ const W=c.width,H=c.height,mk=(w,h)=>{const k=document.createElement('canvas');k.width=w;k.height=h;return k};
+ const sharp=mk(W,H),small=mk(W>>3,H>>3);sharp.getContext('2d').drawImage(c,0,0);small.getContext('2d').drawImage(c,0,0,W>>3,H>>3);
+ x.imageSmoothingQuality='high';x.drawImage(small,0,0,W,H);
+ const b=box||{x:.2,y:.2,w:.6,h:.6},g2=sharp.getContext('2d');
+ g2.globalCompositeOperation='destination-in';g2.translate((b.x+b.w/2)*W,(b.y+b.h/2)*H);g2.scale(b.w*W*.65,b.h*H*.65);
+ const gr=g2.createRadialGradient(0,0,.7,0,0,1.15);gr.addColorStop(0,'#000');gr.addColorStop(1,'#0000');g2.fillStyle=gr;g2.fillRect(-20,-20,40,40);
+ x.drawImage(sharp,0,0);
+}
+// quadro mais nítido de uma rajada
+async function burst(){
+ let best=null,score=-1;
+ for(let n=0;n<6;n++){
+  draw();const d=x.getImageData(c.width/4,c.height/4,c.width/2,c.height/2).data;let v=0;for(let i=0;i<d.length-8;i+=16)v+=Math.abs(d[i+1]-d[i+9]);
+  if(v>score){score=v;best=x.getImageData(0,0,c.width,c.height)}
+  await new Promise(r=>setTimeout(r,60));
+ }
+ x.putImageData(best,0,0);
+}
 // ondas de nanopartículas
 let anim=0;
 function particles(){
@@ -81,7 +149,7 @@ const pedido=()=>{const n=$('obj').value.trim();return `Redo this photo as a hig
 async function flux(Client,handle_file,input){
  const app=await Client.connect('black-forest-labs/FLUX.2-klein-4B'),api=await app.view_api(),ep=['/infer','/generate'].find(n=>api.named_endpoints[n]);
  if(!ep)throw new Error('o servidor mudou a interface');
- const r=await app.predict(ep,{prompt:pedido(),input_images:[{image:handle_file(input),caption:null}],mode_choice:'Distilled (4 steps)',seed:42,randomize_seed:true,width:W,height:H,num_inference_steps:4,guidance_scale:1,prompt_upsampling:false});
+ const r=await app.predict(ep,{prompt:pedido(),input_images:[{image:handle_file(input),caption:null}],mode_choice:'Distilled (4 steps)',seed:42,randomize_seed:true,width:768,height:Math.round(768/ratio/16)*16,num_inference_steps:4,guidance_scale:1,prompt_upsampling:false});
  return r.data[0].url;
 }
 async function qwen(Client,handle_file,input){
@@ -90,7 +158,8 @@ async function qwen(Client,handle_file,input){
  return r.data[0].url;
 }
 $('shot').onclick=async()=>{
- draw();busy=true;$('shot').disabled=true;stop();$('zoom').hidden=true;
+ sensors();$('shot').disabled=true;for(let n=delay;n>0;n--){msg(`${n}…`);await new Promise(r=>setTimeout(r,1000))}
+ busy=true;if(still)draw();else await burst();stop();$('guide').getContext('2d').clearRect(0,0,c.width,c.height);$('tip').hidden=true;$('zoom').hidden=true;
  orig=x.getImageData(0,0,W,H);const input=await toBlob(c);particles();msg('Processando…');
  const erros=[];blob=null;
  try{
@@ -103,13 +172,14 @@ $('shot').onclick=async()=>{
  calm();
  if(blob)msg('Foto refeita por IA. Detalhes podem ter sido recriados.');
  else{blob=input;msg('A IA falhou; esta é a original. '+erros.join(' | ').slice(0,200))}
+ if(mode==='retrato'){if(!blob||blob===input){x.putImageData(orig,0,0)}bokeh();blob=await toBlob(c)}
  result=x.getImageData(0,0,c.width,c.height);$('thumb').src=URL.createObjectURL(blob);
  $('cam').hidden=true;$('res').hidden=false;
 };
 let showing=false;
 function show(o){showing=o;const im=o?orig:result;c.width=im.width;c.height=im.height;x.putImageData(im,0,0);$('cmp').textContent=o?'Ver resultado':'Ver original'}
 $('cmp').onclick=()=>show(!showing);
-$('back').onclick=()=>{show(false);c.width=W;c.height=H;busy=false;$('zoom').hidden=false;$('res').hidden=true;$('cam').hidden=false;start()};
+$('back').onclick=()=>{show(false);size();busy=false;$('zoom').hidden=false;$('res').hidden=true;$('cam').hidden=false;start()};
 $('save').onclick=async()=>{
  const f=new File([blob],`macro-${Date.now()}.${blob.type.includes('png')?'png':blob.type.includes('webp')?'webp':'jpg'}`,{type:blob.type||'image/jpeg'});
  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')msg('Não abriu o compartilhamento. Segure a imagem para salvar.')}return}
