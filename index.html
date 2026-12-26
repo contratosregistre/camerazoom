@@ -26,6 +26,7 @@ p{color:var(--mu);margin:8px 0;font-size:.9rem}[hidden]{display:none!important}
 <input id="s" type="range" min="0" max="1000" value="0" aria-label="Zoom">
 <div class="r" id="q"></div>
 <div class="r"><button id="open" class="p">Tirar ou escolher foto</button><button id="live">Visor ao vivo</button></div>
+<div class="r"><button id="flash" disabled aria-pressed="false">Flash: ligue o visor</button></div>
 <input id="obj" placeholder="O que é? Opcional, ex.: parafuso" aria-label="Nome do objeto" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #333;background:var(--sf);color:var(--fg);font:inherit">
 <div class="r"><button id="shot" class="p" disabled>Capturar e refazer com IA</button></div>
 </div>
@@ -71,7 +72,7 @@ $('v').onpointermove=e=>{
 };
 $('v').onpointerup=$('v').onpointercancel=e=>{pts.delete(e.pointerId);pd=0};
 $('open').onclick=()=>$('f').click();
-function stop(){stream?.getTracks().forEach(t=>t.stop());stream=null}
+function stop(){$('flash').disabled=true;$('flash').textContent='Flash: ligue o visor';stream?.getTracks().forEach(t=>t.stop());stream=null}
 $('f').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
  try{const b=await createImageBitmap(file,{imageOrientation:'from-image'});stop();src=b;fx=fy=.5;$('shot').disabled=false;setZ(z);msg('Arraste para enquadrar e use dois dedos para aproximar.')}
@@ -82,7 +83,11 @@ $('live').onclick=async()=>{
  try{
   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:3840}}});
   vid=document.createElement('video');vid.muted=true;vid.playsInline=true;vid.srcObject=stream;await vid.play();
-  src=vid;$('shot').disabled=false;msg('Visor ligado.');
+  src=vid;$('shot').disabled=false;
+  const tr=stream.getVideoTracks()[0],tem=!!tr.getCapabilities?.().torch;
+  $('flash').disabled=!tem;$('flash').textContent=tem?'Ligar flash':'Flash indisponível no visor';
+  let on=false;$('flash').onclick=async()=>{try{await tr.applyConstraints({advanced:[{torch:!on}]});on=!on;$('flash').textContent=on?'Desligar flash':'Ligar flash';$('flash').setAttribute('aria-pressed',on)}catch{msg('Este navegador não deixou acender o flash. Use o flash da câmera do celular em “Tirar ou escolher foto”.')}};
+msg('Visor ligado.');
   (function loop(){if(stream&&src===vid){draw();requestAnimationFrame(loop)}})();
  }catch{stop();msg('O visor ao vivo não está disponível aqui. Use “Tirar ou escolher foto”, que abre a câmera do celular.')}
 };
@@ -114,23 +119,40 @@ $('shot').onclick=async()=>{
  if(src===vid){const k=document.createElement('canvas');k.width=vid.videoWidth;k.height=vid.videoHeight;k.getContext('2d').drawImage(vid,0,0);src=k;stop();draw()}
  done=true;$('shot').disabled=true;before=x.getImageData(0,0,W,H);
  msg('A IA está refazendo a foto. Pode levar um minuto ou mais…');
- try{
-  const t=document.createElement('canvas');t.width=768;t.height=1024;t.getContext('2d').drawImage(c,0,0,768,1024);
-  const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm');
+ const t=document.createElement('canvas');t.width=768;t.height=1024;t.getContext('2d').drawImage(c,0,0,768,1024);
+ const erros=[];let nota='';
+ async function qwen(Client,handle_file){
   const app=await Client.connect('multimodalart/Qwen-Image-Edit-Fast');
   const input=await new Promise(ok=>t.toBlob(ok,'image/jpeg',.95));
   const nome=$('obj').value.trim();
   const prompt=`Identify the main object in this photo${nome?` (it is: ${nome})`:''} and recreate it as a real professional macro photograph taken with a 100mm macro lens. Keep exactly the same object, shape, proportions, colors, position, angle, scratches and marks. Do not add or remove parts. Tack-sharp focus, realistic material texture, soft diffused studio lighting, natural colors, shallow depth of field, clean softly blurred background. Photorealistic, not a 3D render, no oversharpening, no smooth plastic look.`;
   const r=await app.predict('/infer',{image:handle_file(input),prompt,seed:42,randomize_seed:true,true_guidance_scale:1,num_inference_steps:8,rewrite_prompt:true});
   const out=r.data[0];
-  full=await (await fetch(out.url)).blob();
-  x.drawImage(await createImageBitmap(full),0,0,W,H);after=x.getImageData(0,0,W,H);
-  $('cam').hidden=true;$('res').hidden=false;$('ring').hidden=true;$('ab').value=100;$('save').hidden=false;
-  msg('Foto refeita. Confira se o objeto continua fiel ao original.');
- }catch(e){
-  done=false;$('shot').disabled=false;draw();
-  console.error(e);msg(/quota/i.test(e.message)?'A cota gratuita de hoje acabou. Tente de novo mais tarde.':'O servidor de IA não respondeu. Ele é público e pode estar ocupado; tente de novo.');
+  return out.url;
  }
+ async function finegrain(Client,handle_file){
+  const app=await Client.connect('finegrain/finegrain-image-enhancer');
+  const input=await new Promise(ok=>t.toBlob(ok,'image/jpeg',.95));
+  const r=await app.predict('/process',{input_image:handle_file(input),prompt:'natural professional macro photograph, sharp focus, realistic texture',negative_prompt:'blurry, noise, plastic, oversharpened',seed:42,upscale_factor:2,controlnet_scale:.8,controlnet_decay:1,condition_scale:5,tile_width:112,tile_height:144,denoise_strength:.3,num_inference_steps:18,solver:'DDIM'});
+  return (Array.isArray(r.data[0])?r.data[0][1]:r.data[1]).url;
+ }
+ try{
+  const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm');
+  for(const[nome,fn]of[['Qwen',qwen],['Finegrain',finegrain]]){
+   try{
+    msg(`A IA (${nome}) está refazendo a foto. Pode levar um minuto ou mais…`);
+    const res=await fetch(await fn(Client,handle_file));if(!res.ok)throw new Error('download '+res.status);
+    full=await res.blob();x.drawImage(await createImageBitmap(full),0,0,W,H);nota=`Foto refeita com ${nome}. Confira se o objeto continua fiel.`;break;
+   }catch(e){console.error(e);erros.push(`${nome}: ${e?.message||e?.title||JSON.stringify(e)}`)}
+  }
+ }catch(e){erros.push('Conexão: '+(e?.message||e))}
+ if(nota)after=x.getImageData(0,0,W,H);
+ else{
+  after=process(before,{nitidez:.9,ruido:8,contraste:1.08,saturacao:1.1,fundo:.6});x.putImageData(after,0,0);
+  full=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.95));
+  nota='A IA falhou, então esta é a foto só com filtros. Erro: '+erros.join(' | ').slice(0,300);
+ }
+ $('cam').hidden=true;$('res').hidden=false;$('ring').hidden=true;$('ab').value=100;$('save').hidden=false;msg(nota);
 };
 $('ab').oninput=e=>{x.putImageData(before,0,0);x.putImageData(after,0,0,0,0,W*e.target.value/100,H)};
 $('back').onclick=()=>{done=false;$('cam').hidden=false;$('res').hidden=true;$('ring').hidden=false;$('shot').disabled=false;draw();msg('Pronto para outra.')};
