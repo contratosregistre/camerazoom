@@ -8,7 +8,7 @@ body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(s
 button{border:0;background:#1c1c1e;color:#fff;font:600 13px -apple-system,system-ui;border-radius:50%;width:44px;height:44px;padding:0;flex:none}button.on{background:#ffd60a;color:#000}
 header{display:flex;justify-content:space-between;padding:6px 18px}header button{width:34px;height:34px}
 #view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
-.f{position:relative;height:100%;max-width:100%;aspect-ratio:3/4;touch-action:none}.f canvas{position:absolute;inset:0;width:100%;height:100%}
+.f{position:relative;touch-action:none;flex:none}.f canvas{position:absolute;inset:0;width:100%;height:100%}
 #zoom{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:8px}#zoom button{width:36px;height:36px;background:#0008;font-size:11px}#zoom button.on{color:#ffd60a;transform:scale(1.15)}
 #tip{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#000b;border-radius:16px;padding:6px 14px;white-space:nowrap;font-weight:600}
 #sun{position:absolute;width:120px;accent-color:#ffd60a;transform:rotate(-90deg)}
@@ -39,7 +39,7 @@ const c=$('c'),x=c.getContext('2d'),g=$('fx').getContext('2d'),raw=mk(768,1024),
 const vid=document.createElement('video');vid.muted=true;vid.playsInline=true;
 let still=null,stream,face='environment',z=1,ratio=.75,mode='foto',busy=false,orig,result,blob,torch=false,grid=true,stab=false,guide=true,useAI=true,delay=0,ox=0,oy=0,roll=null,tap=null,mask=null,det=null,seg=null,scene=null,goal=null,dir=null;
 const msg=t=>$('msg').textContent=t;
-function size(){const h=Math.round(W/ratio);for(const k of[raw,c,$('guide')]){k.width=W;k.height=h}document.querySelector('.f').style.aspectRatio=ratio;mask=scene=null;if(typeof advice!=='undefined')advice=null}
+function size(){const h=Math.round(W/ratio);for(const k of[raw,c,$('guide')]){k.width=W;k.height=h}mask=scene=null;if(typeof advice!=='undefined')advice=null}
 function draw(){
  const s=still||vid,w=s.videoWidth||s.width,h=s.videoHeight||s.height;if(!w)return;
  let cw=Math.min(w,h*ratio)/z,ch=cw/ratio;if(stab&&!still){cw*=.88;ch*=.88}
@@ -248,5 +248,8 @@ $('save').onclick=async()=>{
  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')msg('Não abriu o compartilhamento. Segure a imagem para salvar.')}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();msg('Foto baixada.');
 };
-size();start();
+// a moldura sempre segue a proporção real da imagem
+function fit(){const v=$('view'),a=c.width/c.height,w=Math.min(v.clientWidth,v.clientHeight*a),st=document.querySelector('.f').style;st.width=w+'px';st.height=w/a+'px'}
+new ResizeObserver(fit).observe($('view'));new MutationObserver(fit).observe(c,{attributes:true});
+size();fit();start();
 </script></body></html>
