@@ -43,7 +43,7 @@ var auto=false,box=null,ticks=0;
 function size(){const h=Math.round(W/ratio);for(const k of[raw,c,$('guide')]){k.width=W;k.height=h}mask=scene=null;if(auto){tap=box=null;tpl=null}if(typeof advice!=='undefined')advice=null}
 function draw(){
  const s=still||vid,w=s.videoWidth||s.width,h=s.videoHeight||s.height;if(!w)return;
- let cw=Math.min(w,h*ratio)/z,ch=cw/ratio;if(stab&&!still){cw*=.88;ch*=.88}
+ let cw=Math.min(w,h*ratio)/(still?Math.max(1,z):dz),ch=cw/ratio;if(stab&&!still){cw*=.88;ch*=.88}
  const sx=Math.max(0,Math.min(w-cw,(w-cw)/2+ox*cw)),sy=Math.max(0,Math.min(h-ch,(h-ch)/2+oy*ch));
  rx.drawImage(s,sx,sy,cw,ch,0,0,raw.width,raw.height);expose(rx,raw);
 }
@@ -170,8 +170,35 @@ let last=0,seen=0,turn=0;
  pose=await m.PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:M+'pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'IMAGE'});
  seg=await m.InteractiveSegmenter.createFromOptions(fs,{baseOptions:{modelAssetPath:M+'interactive_segmenter/magic_touch/float32/1/magic_touch.tflite'},outputConfidenceMasks:true,outputCategoryMask:false});
 }catch(e){console.error(e);msg('Parte da análise de cena não carregou.')}})();
-function setZ(v){z=Math.max(1,Math.min(200,v));scene=null;if(auto){tap=box=null}tpl=null;const near=[1,2,5,10].filter(n=>n<=z+.01).pop();[...$('zoom').children].forEach(b=>{const on=+b.dataset.z===near;b.className=on?'on':'';b.textContent=on?+z.toFixed(1)+'×':b.dataset.z})}
-[1,2,5,10].forEach(n=>{const b=document.createElement('button');b.dataset.z=n;b.onclick=()=>setZ(n);$('zoom').append(b)});setZ(1);
+// lentes físicas: 0,5× (ultra-angular), 1× (principal) e teleobjetiva
+var lenses=[],cur=null,dz=1,sw,tele=3;try{tele=+localStorage.getItem('tele')||3}catch{}
+const track0=()=>stream?.getVideoTracks()[0],hw=()=>track0()?.getCapabilities?.().zoom;
+async function scan(){
+ const d=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&/back|rear|traseira|environment/i.test(d.label));
+ const main=d.find(x=>!/ultra|tele|dual|triple|dupla|tripla|depth|lidar/i.test(x.label)),u=d.find(x=>/ultra/i.test(x.label)),t=d.find(x=>/tele/i.test(x.label)&&!/dual|triple|dupla|tripla/i.test(x.label));
+ lenses=[u&&{id:u.deviceId,base:.5},main&&{id:main.deviceId,base:1},t&&{id:t.deviceId,base:tele,t:true}].filter(Boolean);
+}
+const minZ=()=>still||face==='user'?1:Math.min(1,...lenses.map(l=>l.base),hw()?.min||1);
+function apply(){
+ const t=z/(face==='environment'&&cur?cur.base:1),cap=still?null:hw();
+ if(!cap){dz=Math.max(1,t);return}
+ const h=Math.min(cap.max,Math.max(cap.min,t));
+ track0().applyConstraints({advanced:[{zoom:h}]}).then(()=>dz=Math.max(1,t/h)).catch(()=>dz=Math.max(1,t));
+}
+function buttons(){
+ const list=[...new Set([minZ(),...(face==='environment'&&!still?lenses.map(l=>l.base):[]),1,2,5,10].map(n=>Math.round(n*10)/10))].sort((a,b)=>a-b),near=list.filter(n=>n<=z+.01).pop();
+ $('zoom').replaceChildren(...list.map(n=>{const b=document.createElement('button'),on=n===near;b.className=on?'on':'';b.textContent=on?+z.toFixed(1)+'×':String(n).replace('0.','.');
+  b.onclick=()=>{const l=lenses.find(l=>l.t);if(on&&l&&n===l.base){tele={2:2.5,2.5:3,3:4,4:5,5:2}[tele]||3;try{localStorage.setItem('tele',tele)}catch{}l.base=tele;msg('Teleobjetiva ajustada para '+tele+'×');setZ(tele)}else setZ(n)};return b}));
+}
+function setZ(v){
+ z=Math.max(minZ(),Math.min(200,v));scene=null;if(auto){tap=box=null}tpl=null;
+ if(!still&&face==='environment'&&lenses.length>1){
+  const l=[...lenses].reverse().find(l=>l.base<=z+.01)||lenses[0];clearTimeout(sw);
+  if(l.id!==cur?.id)sw=setTimeout(()=>{cur=l;start()},250);
+ }
+ apply();buttons();
+}
+setZ(1);
 const f=document.querySelector('.f'),p=new Map();let d0=0,moved=false,start0;
 f.onpointerdown=e=>{if(e.target.tagName!=='CANVAS'||busy)return;p.set(e.pointerId,e);d0=0;moved=false;start0=e};
 f.onpointermove=e=>{if(!p.has(e.pointerId))return;p.set(e.pointerId,e);if(Math.hypot(e.clientX-start0.clientX,e.clientY-start0.clientY)>10)moved=true;if(p.size===2){const[a,b]=[...p.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(d0)setZ(z*d/d0);d0=d;moved=true}};
@@ -203,13 +230,15 @@ function sensors(){
 function stop(){stream?.getTracks().forEach(t=>t.stop());torch=false;$('flash').classList.remove('on')}
 async function start(){
  stop();still=null;
- try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:face,width:{ideal:1920},height:{ideal:1440}}});vid.srcObject=stream;await vid.play();msg('')}
- catch{msg('Câmera indisponível. Toque no quadrado à esquerda para abrir uma foto.')}
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{...(face==='environment'&&cur?{deviceId:{exact:cur.id}}:{facingMode:face}),width:{ideal:1920},height:{ideal:1440}}});vid.srcObject=stream;await vid.play();msg('');
+  if(!lenses.length){await scan();cur=lenses.find(l=>l.base===1)||null}
+  apply();buttons()}
+ catch{if(cur){cur=null;lenses=[];return start()}msg('Câmera indisponível. Toque no quadrado à esquerda para abrir uma foto.')}
 }
 $('flash').onclick=async()=>{try{const tr=stream.getVideoTracks()[0];if(!tr.getCapabilities?.().torch)throw 0;await tr.applyConstraints({advanced:[{torch:!torch}]});torch=!torch;$('flash').classList.toggle('on',torch)}catch{msg('Flash indisponível neste navegador.')}};
-$('flip').onclick=()=>{face=face==='user'?'environment':'user';tap=scene=mask=null;start()};
+$('flip').onclick=()=>{face=face==='user'?'environment':'user';tap=scene=mask=null;cur=face==='environment'?lenses.find(l=>l.base===1)||null:null;z=1;start()};
 $('thumb').onclick=()=>$('file').click();
-$('file').onchange=async e=>{const a=e.target.files[0];e.target.value='';if(!a)return;try{const b=await createImageBitmap(a,{imageOrientation:'from-image'});stop();still=b;tap=scene=mask=null;setZ(1)}catch{msg('Não consegui abrir essa imagem.')}};
+$('file').onchange=async e=>{const a=e.target.files[0];e.target.value='';if(!a)return;try{const b=await createImageBitmap(a,{imageOrientation:'from-image'});stop();still=b;tap=scene=mask=null;setZ(1);buttons()}catch{msg('Não consegui abrir essa imagem.')}};
 // ondas de nanopartículas
 let anim=0;
 function particles(){
