@@ -53,11 +53,16 @@ function expose(o,k){
  o.globalCompositeOperation='lighter';for(;gain>1.01;gain/=Math.min(2,gain)){o.globalAlpha=Math.min(1,gain-1);o.drawImage(k,0,0)}o.globalAlpha=1;o.globalCompositeOperation='source-over';
 }
 // retrato: fundo desfocado, objeto recortado pela máscara
+function smooth(d,w,h,r){
+ const t=new Uint8ClampedArray(d.length),pass=(a,b,n,lines,step,row)=>{for(let l=0;l<lines;l++)for(let c=0;c<3;c++){const o=l*row+c,at=i=>a[o+Math.max(0,Math.min(n-1,i))*step];let sum=0;for(let i=-r;i<=r;i++)sum+=at(i);for(let i=0;i<n;i++){b[o+i*step]=sum/(2*r+1);sum+=at(i+r+1)-at(i-r)}}};
+ for(let k=0;k<3;k++){pass(d,t,w,h,4,w*4);pass(t,d,h,w,w*4,4)}
+}
 function portrait(src,out){
- const o=out.getContext('2d'),w=out.width,h=out.height,n=1+$('ap').value*1.3,s=mk(w/n|0,h/n|0),m=mk(w/Math.sqrt(n)|0,h/Math.sqrt(n)|0),f=mk(w,h),fo=f.getContext('2d');
- s.getContext('2d').drawImage(src,0,0,s.width,s.height);m.getContext('2d').drawImage(s,0,0,m.width,m.height);
+ const o=out.getContext('2d'),w=out.width,h=out.height,s=mk(w/4|0,h/4|0),so=s.getContext('2d',{willReadFrequently:true}),f=mk(w,h),fo=f.getContext('2d');
+ so.imageSmoothingQuality=o.imageSmoothingQuality=fo.imageSmoothingQuality='high';so.drawImage(src,0,0,s.width,s.height);
+ const im=so.getImageData(0,0,s.width,s.height);smooth(im.data,s.width,s.height,Math.max(1,Math.round($('ap').value*s.width/320)));so.putImageData(im,0,0);
  fo.drawImage(src,0,0,w,h);fo.globalCompositeOperation='destination-in';fo.drawImage(mask,0,0,w,h);
- o.imageSmoothingQuality='high';o.drawImage(m,0,0,w,h);o.drawImage(f,0,0);
+ o.drawImage(s,0,0,w,h);o.drawImage(f,0,0);
 }
 function segment(k){
  if(!seg)return;const p=tap||(scene?{x:scene.x,y:scene.y}:{x:.5,y:.5});
@@ -156,13 +161,22 @@ function overlay(){
  }
  if(a?.ok&&!overlay.was)navigator.vibrate?.(40);overlay.was=a?.ok;$('tip').hidden=!a;if(a){$('tip').textContent=a.t;$('tip').style.background=a.ok?'#30d158':'#000b'}
 }
+const load=k=>{try{return +localStorage.getItem(k)||0}catch{return 0}},save=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+let until=load('iaAte');
+function left(){const t=Math.max(0,until-Date.now())/1000|0,h=t/3600|0,m=(t%3600)/60|0,p=n=>String(n).padStart(2,'0');return t?(h?`${h}h${p(m)}`:`${m}:${p(t%60)}`):''}
+setInterval(()=>{const t=left();$('ai').textContent=t?'IA '+t:'IA';$('ai').style.width=t?'auto':'34px';$('ai').style.padding=t?'0 10px':'0';$('ai').style.borderRadius=t?'17px':'50%'},1000);
+function quota(text){
+ const m=text.match(/(?:try again|retry) in (?:(\d+) days?,? )?(\d+):(\d+):(\d+)/i),first=load('iaPrimeira');
+ until=m?Date.now()+((+m[1]||0)*86400+ +m[2]*3600+ +m[3]*60+ +m[4])*1000:(first&&first+864e5>Date.now()?first+864e5:Date.now()+864e5);
+ save('iaAte',until);return (m?'Próxima foto com IA em ':'Cota da IA esgotada. Previsão: ')+left()+'. Toque em IA duas vezes para tentar antes.';
+}
 let last=0,seen=0,turn=0;
 (function loop(t){
  requestAnimationFrame(loop);
  if(busy||t-last<32||!(still||vid.videoWidth))return;last=t;
  draw();
  if(t-seen>300){seen=t;turn^=1;if(mode==='retrato'&&turn)segment(shrink());else if(guide)analyze()}
- if(mode==='retrato'&&mask)portrait(raw,c);else x.drawImage(raw,0,0);overlay();
+ if(mode==='retrato'&&mask&&retrato())portrait(raw,c);else x.drawImage(raw,0,0);overlay();
 })(0);
 (async()=>{try{
  const B='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',m=await import(B+'/+esm'),fs=await m.FilesetResolver.forVisionTasks(B+'/wasm'),M='https://storage.googleapis.com/mediapipe-models/';
@@ -220,7 +234,7 @@ document.querySelector('[data-m=retrato]').addEventListener('click',()=>panel('a
 $('more').addEventListener('click',()=>{if($('tray').style.display==='flex'&&mode==='retrato'){mode='foto';[...$('modes').children].forEach((o,i)=>o.className=i?'':'on');panel('modes')}});
 $('timer').onclick=()=>{delay={0:3,3:10,10:0}[delay];$('timer').textContent=delay+'s'};
 const toggle=(id,fn)=>$(id).onclick=()=>{$(id).classList.toggle('on',fn());sensors()};
-toggle('grid',()=>grid=!grid);$('grid').classList.add('on');toggle('stab',()=>(ox=oy=0,stab=!stab));toggle('guia',()=>guide=!guide);toggle('ai',()=>useAI=!useAI);
+toggle('grid',()=>grid=!grid);$('grid').classList.add('on');toggle('stab',()=>(ox=oy=0,stab=!stab));toggle('guia',()=>guide=!guide);toggle('ai',()=>{useAI=!useAI;if(useAI){until=0;save('iaAte',0)}return useAI});
 let asked=false;
 function sensors(){
  if(asked)return;asked=true;
@@ -255,7 +269,9 @@ function particles(){
 }
 function calm(){cancelAnimationFrame(anim);g.clearRect(0,0,384,512)}
 const toBlob=cv=>new Promise(ok=>cv.toBlob(ok,'image/jpeg',.95));
-const pedido=()=>{const n='';return `Redo this photo as a high-resolution professional macro photograph shot with a 100mm macro lens and soft side lighting${n?`. The subject is: ${n}`:''}. Keep exactly the same object, pose, framing, shape, colors, marks and imperfections. Restore sharpness and real texture, without smoothing, beautifying or adding anything.`};
+const pedido=()=>'Enhance this photo into a high-resolution professional photograph. Keep the whole scene tack sharp from foreground to background (deep depth of field), especially people, houses, buildings, monuments, plants and landscape. Do not add any background blur, bokeh or shallow depth-of-field effect. Keep exactly the same content, framing, shapes, colors, marks and any text. Restore real texture without smoothing, beautifying or adding anything.';
+// desfoque só em retrato de verdade: pessoa em destaque ou assunto tocado
+const retrato=()=>(box?.n==='person'&&box.h>.35)||(!!tap&&!auto);
 async function flux(Client,handle_file,input){
  const app=await Client.connect('black-forest-labs/FLUX.2-klein-4B'),api=await app.view_api(),ep=['/infer','/generate'].find(n=>api.named_endpoints[n]);
  if(!ep)throw new Error('o servidor mudou a interface');
@@ -277,14 +293,15 @@ $('shot').onclick=async()=>{
  for(let n=delay;n>0;n--){msg(n+'…');await new Promise(r=>setTimeout(r,1000))}
  busy=true;if(still)draw();else await burst();stop();$('guide').getContext('2d').clearRect(0,0,W,c.height);$('tip').hidden=$('sun').hidden=true;
  x.drawImage(raw,0,0);orig=x.getImageData(0,0,c.width,c.height);const input=await toBlob(raw);blob=input;let note='Foto pronta.';
- if(useAI){
+ if(useAI&&left())note='Foto sem IA. Próxima foto com IA em '+left()+'.';
+ else if(useAI){
   particles();msg('Processando…');const err=[];let done=false;
   try{const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm');
-   for(const fn of[flux,qwen]){try{const r=await fetch(await fn(Client,handle_file,input));if(!r.ok)throw new Error('download');const b=await r.blob(),i=await createImageBitmap(b);c.width=i.width;c.height=i.height;x.drawImage(i,0,0);blob=b;done=true;break}catch(e){err.push(e?.message||'falha')}}
+   for(const fn of[flux,qwen]){try{const r=await fetch(await fn(Client,handle_file,input));if(!r.ok)throw new Error('download');const b=await r.blob(),i=await createImageBitmap(b);c.width=i.width;c.height=i.height;x.drawImage(i,0,0);blob=b;done=true;if(Date.now()-load('iaPrimeira')>864e5)save('iaPrimeira',Date.now());break}catch(e){err.push(e?.message||'falha')}}
   }catch(e){err.push('sem conexão')}
-  calm();note=done?'Foto refeita por IA. Detalhes podem ter sido recriados.':'A IA falhou; esta é a original. '+(/quota|limit/i.test(err.join())?'A cota gratuita acabou.':err[0]);
+  calm();note=done?'Foto refeita por IA. Detalhes podem ter sido recriados.':'A IA falhou; esta é a original. '+(/quota|limit/i.test(err.join())?'':err[0]);if(!done&&/quota|limit/i.test(err.join()))note='Esta é a original. '+quota(err.join(' '));
  }
- if(mode==='retrato'&&seg){const k=mk(c.width,c.height);k.getContext('2d').drawImage(c,0,0);segment(k);if(mask){portrait(k,c);blob=await toBlob(c)}}
+ if(mode==='retrato'&&seg&&retrato()){const k=mk(c.width,c.height);k.getContext('2d').drawImage(c,0,0);segment(k);if(mask){portrait(k,c);blob=await toBlob(c)}}
  msg(note);result=x.getImageData(0,0,c.width,c.height);$('thumb').src=URL.createObjectURL(blob);$('cam').hidden=$('panel').hidden=$('zoom').hidden=true;$('res').hidden=false;
 };
 let showing=false;
