@@ -26,7 +26,8 @@ p{color:var(--mu);margin:8px 0;font-size:.9rem}[hidden]{display:none!important}
 <input id="s" type="range" min="0" max="1000" value="0" aria-label="Zoom">
 <div class="r" id="q"></div>
 <div class="r"><button id="open" class="p">Tirar ou escolher foto</button><button id="live">Visor ao vivo</button></div>
-<div class="r"><button id="shot" class="p" disabled>Capturar e refazer em 2K</button></div>
+<input id="obj" placeholder="O que é? Opcional, ex.: parafuso" aria-label="Nome do objeto" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #333;background:var(--sf);color:var(--fg);font:inherit">
+<div class="r"><button id="shot" class="p" disabled>Capturar e refazer com IA</button></div>
 </div>
 <div id="res" hidden>
 <label>Antes ↔ depois<input id="ab" type="range" min="0" max="100" value="100"></label>
@@ -116,14 +117,16 @@ $('shot').onclick=async()=>{
  try{
   const t=document.createElement('canvas');t.width=768;t.height=1024;t.getContext('2d').drawImage(c,0,0,768,1024);
   const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm');
-  const app=await Client.connect('finegrain/finegrain-image-enhancer');
-  const input=await new Promise(ok=>t.toBlob(ok,'image/jpeg',.92));
-  const r=await app.predict('/process',{input_image:handle_file(input),prompt:'professional macro photograph, sharp focus, fine natural texture, highres',negative_prompt:'blurry, noise, low quality',seed:42,upscale_factor:2,controlnet_scale:.6,controlnet_decay:1,condition_scale:6,tile_width:112,tile_height:144,denoise_strength:.4,num_inference_steps:18,solver:'DDIM'});
-  const out=Array.isArray(r.data[0])?r.data[0][1]:r.data[1];
+  const app=await Client.connect('multimodalart/Qwen-Image-Edit-Fast');
+  const input=await new Promise(ok=>t.toBlob(ok,'image/jpeg',.95));
+  const nome=$('obj').value.trim();
+  const prompt=`Identify the main object in this photo${nome?` (it is: ${nome})`:''} and recreate it as a real professional macro photograph taken with a 100mm macro lens. Keep exactly the same object, shape, proportions, colors, position, angle, scratches and marks. Do not add or remove parts. Tack-sharp focus, realistic material texture, soft diffused studio lighting, natural colors, shallow depth of field, clean softly blurred background. Photorealistic, not a 3D render, no oversharpening, no smooth plastic look.`;
+  const r=await app.predict('/infer',{image:handle_file(input),prompt,seed:42,randomize_seed:true,true_guidance_scale:1,num_inference_steps:8,rewrite_prompt:true});
+  const out=r.data[0];
   full=await (await fetch(out.url)).blob();
   x.drawImage(await createImageBitmap(full),0,0,W,H);after=x.getImageData(0,0,W,H);
   $('cam').hidden=true;$('res').hidden=false;$('ring').hidden=true;$('ab').value=100;$('save').hidden=false;
-  msg('Foto refeita em 2K. Compare com o original.');
+  msg('Foto refeita. Confira se o objeto continua fiel ao original.');
  }catch(e){
   done=false;$('shot').disabled=false;draw();
   console.error(e);msg(/quota/i.test(e.message)?'A cota gratuita de hoje acabou. Tente de novo mais tarde.':'O servidor de IA não respondeu. Ele é público e pode estar ocupado; tente de novo.');
