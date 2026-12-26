@@ -26,7 +26,6 @@ p{color:var(--mu);margin:8px 0;font-size:.9rem}[hidden]{display:none!important}
 <input id="s" type="range" min="0" max="1000" value="0" aria-label="Zoom">
 <div class="r" id="q"></div>
 <div class="r"><button id="open" class="p">Tirar ou escolher foto</button><button id="live">Visor ao vivo</button></div>
-<input id="key" type="password" autocomplete="off" placeholder="Sua chave da fal.ai" aria-label="Chave da fal.ai" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #333;background:var(--sf);color:var(--fg);font:inherit">
 <div class="r"><button id="shot" class="p" disabled>Capturar e refazer em 2K</button></div>
 </div>
 <div id="res" hidden>
@@ -34,7 +33,7 @@ p{color:var(--mu);margin:8px 0;font-size:.9rem}[hidden]{display:none!important}
 <div class="r"><button id="back">Nova foto</button><button id="save" class="p" hidden>Salvar foto</button></div>
 </div>
 <p id="msg" role="status">Tire uma foto, ajuste o zoom e toque na imagem para escolher o ponto de foco.</p>
-<p>A IA recria texturas a partir do que a câmera captou, então detalhes podem não ser reais. A foto é enviada à fal.ai e cada geração é cobrada na sua conta.</p>
+<p>A IA recria texturas, então detalhes podem não ser reais. A foto é enviada a um servidor público gratuito no Hugging Face, com cota diária limitada.</p>
 <input id="f" type="file" accept="image/*" capture="environment" hidden>
 </main>
 <script>
@@ -110,24 +109,24 @@ function process(img,p){
 }
 const lim=(v,a,b,d)=>Number.isFinite(+v)?Math.max(a,Math.min(b,+v)):d;
 $('shot').onclick=async()=>{
- const key=$('key').value.trim();
- if(!key){msg('Cole sua chave da fal.ai para usar a IA.');return}
  draw();
  if(src===vid){const k=document.createElement('canvas');k.width=vid.videoWidth;k.height=vid.videoHeight;k.getContext('2d').drawImage(vid,0,0);src=k;stop();draw()}
  done=true;$('shot').disabled=true;before=x.getImageData(0,0,W,H);
  msg('A IA está refazendo a foto. Pode levar um minuto ou mais…');
  try{
   const t=document.createElement('canvas');t.width=768;t.height=1024;t.getContext('2d').drawImage(c,0,0,768,1024);
-  const r=await fetch('https://fal.run/fal-ai/clarity-upscaler',{method:'POST',headers:{Authorization:'Key '+key,'Content-Type':'application/json'},body:JSON.stringify({image_url:t.toDataURL('image/jpeg',.92),prompt:'professional macro photograph, extremely sharp subject, fine natural texture, soft studio light, shallow depth of field, high detail',upscale_factor:2,creativity:.4,resemblance:.6})});
-  if(!r.ok)throw new Error(r.status);
-  const j=await r.json();
-  full=await (await fetch(j.image.url)).blob();
+  const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm');
+  const app=await Client.connect('finegrain/finegrain-image-enhancer');
+  const input=await new Promise(ok=>t.toBlob(ok,'image/jpeg',.92));
+  const r=await app.predict('/process',{input_image:handle_file(input),prompt:'professional macro photograph, sharp focus, fine natural texture, highres',negative_prompt:'blurry, noise, low quality',seed:42,upscale_factor:2,controlnet_scale:.6,controlnet_decay:1,condition_scale:6,tile_width:112,tile_height:144,denoise_strength:.4,num_inference_steps:18,solver:'DDIM'});
+  const out=Array.isArray(r.data[0])?r.data[0][1]:r.data[1];
+  full=await (await fetch(out.url)).blob();
   x.drawImage(await createImageBitmap(full),0,0,W,H);after=x.getImageData(0,0,W,H);
   $('cam').hidden=true;$('res').hidden=false;$('ring').hidden=true;$('ab').value=100;$('save').hidden=false;
   msg('Foto refeita em 2K. Compare com o original.');
  }catch(e){
   done=false;$('shot').disabled=false;draw();
-  msg(/40[13]/.test(e.message)?'A fal.ai recusou o pedido. Confira a chave e o saldo da conta.':'A IA não respondeu. Confira a internet e tente de novo.');
+  console.error(e);msg(/quota/i.test(e.message)?'A cota gratuita de hoje acabou. Tente de novo mais tarde.':'O servidor de IA não respondeu. Ele é público e pode estar ocupado; tente de novo.');
  }
 };
 $('ab').oninput=e=>{x.putImageData(before,0,0);x.putImageData(after,0,0,0,0,W*e.target.value/100,H)};
