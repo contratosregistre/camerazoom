@@ -39,8 +39,8 @@ const c=$('c'),x=c.getContext('2d'),g=$('fx').getContext('2d'),raw=mk(768,1024),
 const vid=document.createElement('video');vid.muted=true;vid.playsInline=true;
 let still=null,stream,face='environment',z=1,ratio=.75,mode='foto',busy=false,orig,result,blob,torch=false,grid=true,stab=false,guide=true,useAI=true,delay=0,ox=0,oy=0,roll=null,tap=null,mask=null,det=null,seg=null,scene=null,goal=null,dir=null;
 const msg=t=>$('msg').textContent=t;
-var auto=false,box=null,ticks=0;
-function size(){const h=Math.round(W/ratio);for(const k of[raw,c,$('guide')]){k.width=W;k.height=h}mask=scene=null;if(auto){tap=box=null;tpl=null}if(typeof advice!=='undefined')advice=null}
+var auto=false,box=null,ticks=0,P=null,yaw=null,pitch=null;
+function size(){P=null;seq++;const h=Math.round(W/ratio);for(const k of[raw,c,$('guide')]){k.width=W;k.height=h}mask=scene=null;if(auto){tap=box=null;tpl=null}if(typeof advice!=='undefined')advice=null}
 function draw(){
  const s=still||vid,w=s.videoWidth||s.width,h=s.videoHeight||s.height;if(!w)return;
  let cw=Math.min(w,h*ratio)/(still?Math.max(1,z):dz),ch=cw/ratio;if(stab&&!still){cw*=.88;ch*=.88}
@@ -72,21 +72,10 @@ function segment(k){
   mask=mk(w,h);mask.getContext('2d').putImageData(d,0,0);
  });
 }
-// direção de foto: objetos, pose, luz e fundo, com conselhos estáveis
+// direção de foto: analisa uma vez, escolhe o enquadramento e trava o alvo
 const small=mk(320,427),sm=small.getContext('2d',{willReadFrequently:true});
-let pose=null,cand='',hits=0,advice=null,jump=0,locked=false;
+let pose=null,advice=null;var tpl=null;
 function shrink(){const h=Math.round(320/ratio);if(small.height!==h)small.height=h;sm.drawImage(raw,0,0,320,h);return small}
-var tpl=null,person_lm=null;
-function track(){
- const w=small.width,h=small.height,d=sm.getImageData(0,0,w,h).data,R=20;
- const patch=(cx,cy)=>{const p=[];for(let y=-R;y<R;y+=4)for(let X=-R;X<R;X+=4)p.push(d[((Math.min(h-1,Math.max(0,cy+y)))*w+Math.min(w-1,Math.max(0,cx+X)))*4+1]);const m=p.reduce((a,b)=>a+b)/p.length;return p.map(v=>v-m)};
- const x0=tap.x*w|0,y0=tap.y*h|0;
- if(!tpl){tpl=patch(x0,y0);return}
- let best=1e9,bx=x0,by=y0;
- for(let y=y0-60;y<=y0+60;y+=4)for(let X=x0-60;X<=x0+60;X+=4){if(X<0||y<0||X>=w||y>=h)continue;const p=patch(X,y);let v=0;for(let i=0;i<p.length;i++)v+=Math.abs(p[i]-tpl[i]);v/=p.length;if(v<best){best=v;bx=X;by=y}}
- if(best>30){tap=tpl=scene=advice=null;return}
- tap={x:bx/w,y:by/h};const n=patch(bx,by);tpl=tpl.map((v,i)=>v*.9+n[i]*.1);
-}
 // escolhe o assunto em qualquer cena: objeto reconhecido ou área com mais detalhe perto do centro
 function find(){
  if(!det)return[];const w=small.width,h=small.height;
@@ -101,66 +90,58 @@ function detail(){
  const xs=top.map(q=>q[0]),ys=top.map(q=>q[1]);
  return{x:x/sum,y:y/sum,w:Math.max(...xs)-Math.min(...xs)+1/N,h:Math.max(...ys)-Math.min(...ys)+1/N};
 }
-function choose(){
- const score=o=>(o.n==='person'?3:1)*Math.sqrt(o.w*o.h)*(1-Math.hypot(o.x-.5,o.y-.5));
- return find().filter(o=>o.w*o.h>.02&&o.w*o.h<.9).sort((a,b)=>score(b)-score(a))[0]||detail();
-}
-function analyze(){
- shrink();ticks++;
- if(tap){track();if(!tap){box=null;return}}
- if(!tap){box=choose();tap={x:box.x,y:box.y};auto=true;tpl=null;track()}
- else if(!box){box=find().find(o=>Math.abs(o.x-tap.x)<o.w/2&&Math.abs(o.y-tap.y)<o.h/2)||{w:.3,h:.3}}
- else if(box.n==='person'&&ticks%8===0){const o=find().find(o=>o.n==='person');if(o)box=o}
- const pick={x:tap.x,y:tap.y,w:box.w,h:box.h,n:box.n};
- if(!scene)scene={...pick};else for(const k of['x','y','w','h']){const d=pick[k]-scene[k];if(Math.abs(d)>.012)scene[k]+=d*.45}
- scene.n=pick.n;
- if(pick.n!=='person')person_lm=null;else if(pose&&ticks%3===1)person_lm=pose.detect(small).landmarks[0]||null;
- const lm=person_lm;
- const w=small.width,h=small.height,px=sm.getImageData(0,0,w,h).data;let inL=0,inN=0,outL=0,outN=0,edges=0;
- for(let y=0;y<h;y+=4)for(let X=0;X<w-4;X+=4){const i=(y*w+X)*4,l=px[i+1];if(Math.abs(X/w-scene.x)<scene.w/2&&Math.abs(y/h-scene.y)<scene.h/2){inL+=l;inN++}else{outL+=l;outN++;if(Math.abs(l-px[i+17])>30)edges++}}
- decide(lm,(inL+outL)/(inN+outN),inN?inL/inN:128,outN?outL/outN:128,outN?edges/outN:0);
-}
-function decide(lm,light,sub,bg,clutter){
- const vis=i=>lm&&lm[i]&&lm[i].visibility>.6,area=scene.w*scene.h;
- let fx=scene.x,fy=scene.y,gx=.5,gy=.5,person=scene.n==='person';
- const third=v=>v<.5?1/3:2/3;
- if(person&&vis(0)){ // olhos no terço superior, espaço para onde a pessoa olha
-  const eyes=vis(2)&&vis(5);fx=lm[0].x;fy=eyes?(lm[2].y+lm[5].y)/2:lm[0].y;gy=1/3;
-  const turn=vis(7)&&vis(8)?lm[0].x-(lm[7].x+lm[8].x)/2:0;
-  gx=Math.abs(turn)>.015?(turn>0?1/3:2/3):mode==='retrato'?.5:Math.abs(fx-.5)<.1?.5:third(fx);
- }else if(!person&&area<.2&&Math.abs(fx-.5)>.12){gx=third(fx);gy=Math.abs(fy-.5)>.12?third(fy):.5}
- const dx=fx-gx,dy=fy-gy,m=Math.hypot(dx,dy),top=scene.y-scene.h/2;
- const cut=lm&&[[27,28,'Mostre os pés ou corte acima do joelho'],[25,26,'Não corte no joelho: aproxime ou afaste']].find(([a,b])=>[a,b].some(i=>vis(i)&&lm[i].y>.94&&lm[i].y<1.03));
- const zoom=Math.max(1,Math.min(5,z*Math.sqrt((person?.3:.22)/area)));
- let t=null;
- if(light<45)t='Pouca luz: chegue perto de uma janela ou lâmpada';
- else if(bg-sub>60)t='Contraluz: vire para a luz bater no assunto';
- else if(roll!==null&&Math.abs(roll)>3&&Math.abs(roll)<30)t='Endireite o celular';
- else if(cut)t=cut[2];
- else if(person&&top<.02&&area<.6)t='Deixe um respiro acima da cabeça';
- else if(area<.08)t=`Use ${zoom.toFixed(1)}× de zoom ou aproxime-se`;
- else if(area>.8)t='Afaste um pouco';
- else if(m>(locked?.13:.08))t=Math.abs(dx)>Math.abs(dy)?(dx<0?'Vire um pouco à esquerda':'Vire um pouco à direita'):(dy<0?'Incline um pouco para cima':'Incline um pouco para baixo');
- else if(vis(11)&&vis(12)&&mode==='retrato'&&Math.abs(lm[11].y-lm[12].y)<.01&&Math.abs(lm[11].x-lm[12].x)>.45)t='Pose: peça para girar um ombro de leve';
- else if(mode==='retrato'&&clutter>.3)t='Fundo poluído: mude um passo de lado';
- const tip=t||'✓ Perfeito, pode tirar',ok=!t;
- // só troca o conselho depois de 3 leituras iguais
- if(tip===cand)hits++;else{cand=tip;hits=1}
- if(hits>=3||!advice){advice={t:tip,ok};locked=ok}
- Object.assign(advice,{fx,fy,gx,gy,arrow:/Vire|Incline/.test(advice.t)});
+const TH=Math.tan(26.5*Math.PI/180),rad=180/Math.PI,wrap=a=>((a+540)%360)-180,clamp=v=>Math.max(.07,Math.min(.93,v));
+const th=()=>TH/Math.max(1,z),tv=()=>th()/ratio,wait=ms=>new Promise(r=>setTimeout(r,ms));
+let planning=false,locked=false,seq=0;
+async function makePlan(){
+ if(planning||busy||!(still||vid.videoWidth))return;planning=true;P=null;const id=++seq,y0=yaw,p0=pitch,frames=[],found=[];
+ advice={t:'Analisando a cena… segure firme'};
+ try{
+  for(let n=0;n<5;n++){draw();shrink();frames.push(sm.getImageData(0,0,small.width,small.height));found.push(find());await wait(170)}
+  if(id!==seq||busy)return;
+  if(y0!==null&&Math.hypot(wrap(yaw-y0),pitch-p0)>6){advice={t:'Você se moveu. Toque para analisar de novo'};return}
+  const last=found[4],people=last.filter(o=>o.n==='person'),near=(a,b)=>a.n===b.n&&Math.hypot(a.x-b.x,a.y-b.y)<.08,stays=o=>found.filter(l=>l.some(q=>near(o,q))).length>3;
+  let sub=null;
+  if(tap)sub=last.find(o=>Math.abs(o.x-tap.x)<o.w/2&&Math.abs(o.y-tap.y)<o.h/2)||{x:tap.x,y:tap.y,w:.3,h:.3};
+  // com 3 ou mais pessoas é um ambiente: quem passa não vira assunto
+  else if(people.length<3)sub=last.filter(o=>stays(o)&&(o.n==='person'?o.h>.35:o.w*o.h>.12)).sort((a,b)=>(b.n==='person')-(a.n==='person')||b.w*b.h-a.w*a.h)[0];
+  if(!sub){ // cena: a mediana dos quadros apaga o que está passando
+   const m=frames[0];for(let i=0;i<m.data.length;i+=4){const v=frames.map(f=>f.data[i+1]).sort((a,b)=>a-b)[2];m.data[i]=m.data[i+1]=m.data[i+2]=v}
+   sm.putImageData(m,0,0);sub=detail();sub.scene=true}
+  const person=sub.n==='person',third=v=>Math.abs(v-.5)<.12?.5:v<.5?1/3:2/3;
+  let fx=sub.x,fy=sub.y,gy=third(sub.y),note='';
+  if(person){const lm=pose?pose.detect(shrink()).landmarks[0]:null;fy=lm?(lm[2].y+lm[5].y)/2:sub.y-sub.h*.38;fx=lm?lm[0].x:sub.x;gy=1/3}
+  const gx=third(fx),ang=(u,t)=>Math.atan((u-.5)*2*t)*rad,area=sub.w*sub.h;
+  if(!sub.scene&&area<.08)note=` · use ${Math.min(5,Math.max(1,z)*Math.sqrt(.22/area)).toFixed(1)}× ou aproxime-se`;
+  else if(area>.8&&!sub.scene)note=' · afaste um pouco';
+  box=sub;auto=!tap;
+  P={fx,fy,gx,gy,note,yaw:yaw===null||still?null:yaw+ang(fx,th())-ang(gx,th()),pitch:yaw===null?null:pitch-ang(fy,tv())+ang(gy,tv()),
+     sy:yaw===null?0:yaw+ang(sub.x,th()),sp:yaw===null?0:pitch-ang(sub.y,tv()),sub};
+  locked=false;advice=null;
+ }catch(e){console.error(e);advice={t:'Não consegui analisar. Toque para tentar'}}
+ finally{planning=false}
 }
 function overlay(){
  const k=$('guide'),o=k.getContext('2d'),w=k.width,h=k.height;o.clearRect(0,0,w,h);o.lineWidth=2;o.strokeStyle='#fff5';
  if(grid)for(const i of[1,2]){o.beginPath();o.moveTo(w*i/3,0);o.lineTo(w*i/3,h);o.moveTo(0,h*i/3);o.lineTo(w,h*i/3);o.stroke()}
  if(tap&&!auto){o.strokeStyle='#ffd60a';o.strokeRect(tap.x*w-60,tap.y*h-60,120,120)}
- const a=guide?advice:null;
- if(a){
-  if(a.ok){o.strokeStyle='#30d158';o.lineWidth=14;o.strokeRect(0,0,w,h)}
-  if(a.fx!==undefined&&scene){o.strokeStyle=o.fillStyle=a.ok?'#30d158':'#ffd60a';o.lineWidth=5;o.beginPath();o.arc(a.gx*w,a.gy*h,34,0,7);o.stroke();o.beginPath();o.arc(a.fx*w,a.fy*h,10,0,7);o.fill();
-   if(a.arrow){o.save();o.translate(w/2,h*.78);o.rotate(Math.atan2((a.fy-a.gy)*h,(a.fx-a.gx)*w));o.beginPath();o.moveTo(56,0);o.lineTo(-28,-38);o.lineTo(-10,0);o.lineTo(-28,38);o.fill();o.restore()}}
+ let text=guide?advice?.t||'⌖ Toque aqui para analisar a cena':'',ok=false;
+ if(guide&&P){
+  if(P.yaw===null||yaw===null){ // sem sensor de movimento: mostra o ponto ideal
+   o.strokeStyle='#ffd60a';o.lineWidth=5;o.beginPath();o.arc(P.gx*w,P.gy*h,40,0,7);o.stroke();text='Leve o assunto até o círculo'+P.note+' · sem sensor';
+  }else{
+   scene={...P.sub,x:clamp(.5+Math.tan(wrap(P.sy-yaw)/rad)/(2*th())),y:clamp(.5-Math.tan((P.sp-pitch)/rad)/(2*tv()))};
+   const dx=Math.tan(wrap(P.yaw-yaw)/rad)/(2*th()),dy=-Math.tan((P.pitch-pitch)/rad)/(2*tv()),m=Math.hypot(dx,dy);
+   ok=locked=m<(locked?.09:.05)&&!(roll!==null&&Math.abs(roll)>(locked?5:3)&&Math.abs(roll)<30);
+   const col=ok?'#30d158':'#ffd60a',tx=clamp(.5+dx)*w,ty=clamp(.5+dy)*h;o.strokeStyle=o.fillStyle=col;o.lineWidth=5;
+   o.beginPath();o.arc(w/2,h/2,26,0,7);o.stroke();o.beginPath();o.arc(tx,ty,14,0,7);o.fill();
+   if(ok){o.lineWidth=14;o.strokeRect(0,0,w,h)}else if(m>.05){o.setLineDash([12,10]);o.beginPath();o.moveTo(w/2,h/2);o.lineTo(tx,ty);o.stroke();o.setLineDash([])}
+   text=ok?'✓ Perfeito, pode tirar'+P.note:m<.05?'Endireite o celular':(Math.abs(dx)>Math.abs(dy)?(dx>0?'Vire à direita':'Vire à esquerda'):(dy>0?'Incline para baixo':'Incline para cima'))+P.note;
+  }
  }
- if(a?.ok&&!overlay.was)navigator.vibrate?.(40);overlay.was=a?.ok;$('tip').hidden=!a;if(a){$('tip').textContent=a.t;$('tip').style.background=a.ok?'#30d158':'#000b'}
+ if(ok&&!overlay.was)navigator.vibrate?.(40);overlay.was=ok;const el=$('tip');el.hidden=!text;if(el.textContent!==text)el.textContent=text;el.style.background=ok?'#30d158':'#000b';
 }
+$('tip').onclick=()=>{sensors();tap=null;auto=false;box=null;setTimeout(makePlan,300)};
 const load=k=>{try{return +localStorage.getItem(k)||0}catch{return 0}},save=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
 let until=load('iaAte');
 function left(){const t=Math.max(0,until-Date.now())/1000|0,h=t/3600|0,m=(t%3600)/60|0,p=n=>String(n).padStart(2,'0');return t?(h?`${h}h${p(m)}`:`${m}:${p(t%60)}`):''}
@@ -175,7 +156,7 @@ let last=0,seen=0,turn=0;
  requestAnimationFrame(loop);
  if(busy||t-last<32||!(still||vid.videoWidth))return;last=t;
  draw();
- if(t-seen>300){seen=t;turn^=1;if(mode==='retrato'&&turn)segment(shrink());else if(guide)analyze()}
+ if(mode==='retrato'&&!planning&&t-seen>600){seen=t;segment(shrink())}
  if(mode==='retrato'&&mask&&retrato())portrait(raw,c);else x.drawImage(raw,0,0);overlay();
 })(0);
 (async()=>{try{
@@ -204,7 +185,7 @@ function buttons(){
  $('zoom').replaceChildren(...list.map(n=>{const b=document.createElement('button'),on=n===near;b.className=on?'on':'';b.textContent=on?+z.toFixed(1)+'×':String(n).replace('0.','.');
   b.onclick=()=>{const l=lenses.find(l=>l.t);if(on&&l&&n===l.base){tele={2:2.5,2.5:3,3:4,4:5,5:2}[tele]||3;try{localStorage.setItem('tele',tele)}catch{}l.base=tele;msg('Teleobjetiva ajustada para '+tele+'×');setZ(tele)}else setZ(n)};return b}));
 }
-function setZ(v){
+function setZ(v){P=null;seq++;advice=null;
  z=Math.max(minZ(),Math.min(200,v));scene=null;if(auto){tap=box=null}tpl=null;
  if(!still&&face==='environment'&&lenses.length>1){
   const l=[...lenses].reverse().find(l=>l.base<=z+.01)||lenses[0];clearTimeout(sw);
@@ -217,7 +198,7 @@ const f=document.querySelector('.f'),p=new Map();let d0=0,moved=false,start0;
 f.onpointerdown=e=>{if(e.target.tagName!=='CANVAS'||busy)return;p.set(e.pointerId,e);d0=0;moved=false;start0=e};
 f.onpointermove=e=>{if(!p.has(e.pointerId))return;p.set(e.pointerId,e);if(Math.hypot(e.clientX-start0.clientX,e.clientY-start0.clientY)>10)moved=true;if(p.size===2){const[a,b]=[...p.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(d0)setZ(z*d/d0);d0=d;moved=true}};
 f.onpointerup=f.onpointercancel=e=>{if(!p.delete(e.pointerId)||moved||e.type!=='pointerup')return;sensors();
- const r=f.getBoundingClientRect();tap={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};scene=advice=tpl=null;auto=false;box=null;
+ const r=f.getBoundingClientRect();tap={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};scene=advice=tpl=null;auto=false;box=null;P=null;seq++;setTimeout(makePlan,350);
  const s=$('sun');s.hidden=false;s.style.left=(tap.x>.7?tap.x*r.width-140:tap.x*r.width-10)+'px';s.style.top=tap.y*r.height-12+'px';
  stream?.getVideoTracks()[0].applyConstraints({advanced:[{pointsOfInterest:[tap]}]}).catch(()=>{});
  clearTimeout(f.t);f.t=setTimeout(()=>s.hidden=true,4000);
@@ -238,7 +219,7 @@ toggle('grid',()=>grid=!grid);$('grid').classList.add('on');toggle('stab',()=>(o
 let asked=false;
 function sensors(){
  if(asked)return;asked=true;
- const on=()=>{addEventListener('deviceorientation',e=>{if(e.gamma!==null&&Math.abs(e.beta)>45)roll=e.gamma});addEventListener('devicemotion',e=>{const r=e.rotationRate;if(!r||!stab)return;ox=Math.max(-.07,Math.min(.07,ox*.92-(r.beta||0)*.00012));oy=Math.max(-.07,Math.min(.07,oy*.92-(r.alpha||0)*.00012))})};
+ const on=()=>{addEventListener('deviceorientation',e=>{if(e.alpha!==null){const a=e.alpha/57.2958,b=e.beta/57.2958,g=e.gamma/57.2958,X=-(Math.cos(a)*Math.sin(g)+Math.cos(g)*Math.sin(a)*Math.sin(b)),Y=-(Math.sin(a)*Math.sin(g)-Math.cos(a)*Math.cos(g)*Math.sin(b)),Z=-Math.cos(b)*Math.cos(g);yaw=Math.atan2(X,Y)*57.2958;pitch=Math.asin(Math.max(-1,Math.min(1,Z)))*57.2958}if(e.gamma!==null&&Math.abs(e.beta)>45)roll=e.gamma});addEventListener('devicemotion',e=>{const r=e.rotationRate;if(!r||!stab)return;ox=Math.max(-.07,Math.min(.07,ox*.92-(r.beta||0)*.00012));oy=Math.max(-.07,Math.min(.07,oy*.92-(r.alpha||0)*.00012))})};
  window.DeviceMotionEvent?.requestPermission?DeviceMotionEvent.requestPermission().then(r=>r==='granted'&&on()).catch(()=>{}):on();
 }
 function stop(){stream?.getTracks().forEach(t=>t.stop());torch=false;$('flash').classList.remove('on')}
@@ -250,7 +231,7 @@ async function start(){
  catch{if(cur){cur=null;lenses=[];return start()}msg('Câmera indisponível. Toque no quadrado à esquerda para abrir uma foto.')}
 }
 $('flash').onclick=async()=>{try{const tr=stream.getVideoTracks()[0];if(!tr.getCapabilities?.().torch)throw 0;await tr.applyConstraints({advanced:[{torch:!torch}]});torch=!torch;$('flash').classList.toggle('on',torch)}catch{msg('Flash indisponível neste navegador.')}};
-$('flip').onclick=()=>{face=face==='user'?'environment':'user';tap=scene=mask=null;cur=face==='environment'?lenses.find(l=>l.base===1)||null:null;z=1;start()};
+$('flip').onclick=()=>{face=face==='user'?'environment':'user';tap=scene=mask=P=null;seq++;cur=face==='environment'?lenses.find(l=>l.base===1)||null:null;z=1;start()};
 $('thumb').onclick=()=>$('file').click();
 $('file').onchange=async e=>{const a=e.target.files[0];e.target.value='';if(!a)return;try{const b=await createImageBitmap(a,{imageOrientation:'from-image'});stop();still=b;tap=scene=mask=null;setZ(1);buttons()}catch{msg('Não consegui abrir essa imagem.')}};
 // ondas de nanopartículas
@@ -291,7 +272,7 @@ async function burst(){
 $('shot').onclick=async()=>{
  if(busy||!(still||vid.videoWidth))return;sensors();
  for(let n=delay;n>0;n--){msg(n+'…');await new Promise(r=>setTimeout(r,1000))}
- busy=true;if(still)draw();else await burst();stop();$('guide').getContext('2d').clearRect(0,0,W,c.height);$('tip').hidden=$('sun').hidden=true;
+ busy=true;seq++;if(still)draw();else await burst();stop();$('guide').getContext('2d').clearRect(0,0,W,c.height);$('tip').hidden=$('sun').hidden=true;
  x.drawImage(raw,0,0);orig=x.getImageData(0,0,c.width,c.height);const input=await toBlob(raw);blob=input;let note='Foto pronta.';
  if(useAI&&left())note='Foto sem IA. Próxima foto com IA em '+left()+'.';
  else if(useAI){
