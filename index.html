@@ -23,8 +23,9 @@ footer{height:104px;display:flex;align-items:center;justify-content:space-betwee
 #edit{display:flex;gap:10px;align-items:center;padding:0 24px}#edit input{flex:1;accent-color:#ffd60a}
 #gal{position:fixed;inset:0;background:#000;z-index:5;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom)}#grade{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;align-content:start}
 #grade div{position:relative;aspect-ratio:3/4}#grade img,#grade video{width:100%;height:100%;object-fit:cover}#grade span{position:absolute;right:4px;bottom:4px;text-shadow:0 0 4px #000}#gal nav{display:flex;gap:6px;padding:8px 0}
+#estilo{background:#1c1c1e;color:#ffd60a;border:0;border-radius:16px;padding:6px 12px;font:600 13px -apple-system,system-ui}.blink canvas{animation:blink .25s}@keyframes blink{from{opacity:0}}
 </style></head><body>
-<header><button id="flash" aria-label="Flash">⚡︎</button><button id="more" aria-label="Ajustes">︿</button><button id="ai" class="on">IA</button></header>
+<header><button id="flash" aria-label="Flash">⚡︎</button><button id="more" aria-label="Ajustes">︿</button><select id="estilo" aria-label="Estilo"><option value="auto">Auto</option><option value="natural">Natural</option><option value="dourada">Hora dourada</option><option value="cinema">Cinema</option><option value="noite">Noite Pro</option><option value="estudio">Retrato estúdio</option><option value="pb">Preto e branco</option></select><button id="ai" class="on">IA</button></header>
 <div id="view"><div class="f"><canvas id="c"></canvas><canvas id="guide"></canvas><canvas id="fx" width="384" height="512"></canvas>
 <input id="sun" type="range" min="-2" max="2" step=".1" value="0" aria-label="Brilho" hidden><div id="tip" hidden></div><div id="zoom"></div></div></div>
 <p id="msg" role="status"></p>
@@ -278,18 +279,28 @@ const toBlob=cv=>new Promise(ok=>cv.toBlob(ok,'image/jpeg',.95));
 // estilo inspirado na Canon R9 (APS-C): a lente simulada acompanha o zoom
 const lente=()=>z<.8?'RF-S 10-18mm':z<1.6?'RF 16mm f/2.8':z<2.6?'RF 35mm f/1.8':z<4?'RF 50mm f/1.8':z<8?'RF 85mm f/2':'RF 100-400mm';
 const MODOS={produto:['Product photo: clean, crisp edges, accurate colors and materials.',1],comida:['Food photo: appetizing natural colors and texture.',1.12],paisagem:['Landscape photo: everything sharp from front to horizon, natural sky and greenery.',1.08],documento:['Document scan: flat, evenly lit, perfectly legible text; never change any letter or number.',.9],macro:['Close-up macro detail: fine real surface texture.',1]};
-const pedido=()=>(MODOS[mode]?MODOS[mode][0]+' ':'')+`Restore sharpness and natural texture of this exact photograph, rendered like an unedited shot from a Canon EOS R9 with a Canon ${lente()} lens: true-to-life neutral colors, realistic skin tones, moderate contrast, soft highlight roll-off. No HDR look, no oversaturation, no oversharpening. Keep the background exactly as it is, with the same walls, furniture, objects, text and lights in the same places. Do not add, remove, replace or invent anything. Keep the same people, faces, pose, framing and colors. Do not add blur or bokeh.`;
+// direção de fotografia: luz medida na cena + estilo escolhido (só luz e cor, nunca objetos novos)
+var cena={},estilo='auto';
+const ESTILOS={natural:['Faithful natural light and color.',1],dourada:['Warm golden-hour light, gentle glow from the existing sun, long soft shadows, luminous atmosphere and depth.',1.3],cinema:['Cinematic color grade, rich dynamic range, subtle atmospheric depth, warm highlights and cool shadows.',1.2],noite:['Professional night photograph: clean low noise, preserved detail in shadows, controlled highlights, existing lamps and signs keep their real color and soft glow, the sky stays dark.',1.15],estudio:['Professional portrait lighting: soft key light on the face, gentle catchlight in the eyes, natural skin texture, flattering but truthful.',1.05],pb:['Fine-art black and white with deep tonal range.',0]};
+const look=()=>estilo!=='auto'?estilo:cena.noite?'noite':'natural';
+function medir(){
+ const d=rx.getImageData(0,0,raw.width,raw.height).data;let l=0,alto=0,baixo=0,quente=0,n=0;
+ for(let i=0;i<d.length;i+=64){const y=d[i]*.3+d[i+1]*.59+d[i+2]*.11;l+=y;alto+=y>240;baixo+=y<40;quente+=d[i]-d[i+2];n++}
+ return{noite:l/n<70,contraluz:alto/n>.06&&baixo/n>.2,sol:l/n>110&&alto/n>.04,quente:quente/n>25,pessoa:box?.n==='person'};
+}
+const luz=()=>[cena.noite&&'Low-light scene: recover detail without turning night into day.',cena.contraluz&&'Backlit scene: recover highlights and lift the subject shadows softly.',cena.sol&&'Strong sunlight: keep highlight texture, clean sky, crisp directional light.',cena.quente&&'Keep the warm white balance of the scene.',cena.pessoa&&'There are people: preserve every face identity, expression and skin tone exactly.'].filter(Boolean).join(' ');
+const pedido=()=>(MODOS[mode]?MODOS[mode][0]+' ':'')+ESTILOS[look()][0]+' '+luz()+' Professional exposure and composition-aware tonality. '+`Restore sharpness and natural texture of this exact photograph, rendered like an unedited shot from a Canon EOS R9 with a Canon ${lente()} lens: realistic skin tones, soft highlight roll-off. No HDR look, no oversaturation, no oversharpening. Keep the background exactly as it is, with the same walls, furniture, objects, text and lights in the same places. Do not add, remove, replace or invent anything. Keep the same people, faces, pose, framing and colors. Do not add blur or bokeh.`;
 // devolve ao resultado a cor, o brilho e o contraste da foto original
 function stats(d){let l=0,l2=0,c=0,n=0;for(let i=0;i<d.length;i+=16){const y=d[i]*.3+d[i+1]*.59+d[i+2]*.11;l+=y;l2+=y*y;c+=Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]);n++}l/=n;return{l,sd:Math.sqrt(Math.max(0,l2/n-l*l)),c:c/n}}
-function tom(d,ref){
- const a=stats(d),sat=Math.min(1,ref.c*1.05/(a.c||1)),k=Math.max(.85,Math.min(1,ref.sd*1.05/(a.sd||1))),m=a.l+(ref.l-a.l)*.6;
+function tom(d,ref,puxa=.6){
+ const a=stats(d),sat=Math.min(1,ref.c*1.05/(a.c||1)),k=Math.max(.85,Math.min(1,ref.sd*1.05/(a.sd||1))),m=a.l+(ref.l-a.l)*puxa;
  for(let i=0;i<d.length;i+=4){const y=d[i]*.3+d[i+1]*.59+d[i+2]*.11,base=m+(y-a.l)*k;for(let j=0;j<3;j++)d[i+j]=base+(d[i+j]-y)*sat}
 }
 function natural(){const im=x.getImageData(0,0,c.width,c.height);tom(im.data,stats(rx.getImageData(0,0,raw.width,raw.height).data));x.putImageData(im,0,0)}
 // recusa resultado da IA que mudou o cenário (compara luz e sombra em miniatura)
-function fiel(a,b){
+function fiel(a,b,lim=.08){
  const mini=i=>{const m=mk(192,256),n=mk(48,64),o=n.getContext('2d',{willReadFrequently:true});m.getContext('2d').drawImage(i,0,0,192,256);o.imageSmoothingQuality='high';o.drawImage(m,0,0,48,64);const d=o.getImageData(0,0,48,64).data,v=[];for(let k=0;k<d.length;k+=4)v.push((d[k]+d[k+1]+d[k+2])/3);const md=v.reduce((s,q)=>s+q)/v.length,sd=Math.sqrt(v.reduce((s,q)=>s+(q-md)**2,0)/v.length)+1;return v.map(q=>(q-md)/sd)};
- const A=mini(a),B=mini(b);return A.filter((v,k)=>Math.abs(v-B[k])>.8).length/A.length<.08;
+ const A=mini(a),B=mini(b);return A.filter((v,k)=>Math.abs(v-B[k])>.8).length/A.length<lim;
 }
 // desfoque só em retrato de verdade: pessoa em destaque ou assunto tocado
 const retrato=()=>(box?.n==='person'&&box.h>.35)||(!!tap&&!auto);
@@ -315,6 +326,9 @@ async function qwen(Client,handle_file,input){
  return r.data[0].url;
 }
 async function burst(){
+ draw();if(medir().noite){msg('Modo noite: segure firme…');const g=()=>rx.getImageData(0,0,W,raw.height),base=g(),sum=Float32Array.from(base.data),n=new Uint8Array(base.data.length/4).fill(1);
+  for(let f=0;f<9;f++){await new Promise(r=>setTimeout(r,90));draw();const d=g().data;for(let i=0;i<d.length;i+=4)if(Math.abs(d[i+1]-base.data[i+1])<28){n[i/4]++;for(let j=0;j<3;j++)sum[i+j]+=d[i+j]}}
+  for(let i=0;i<sum.length;i+=4)for(let j=0;j<3;j++)base.data[i+j]=sum[i+j]/n[i/4];rx.putImageData(base,0,0);return}
  let best=null,score=-1;
  for(let n=0;n<6;n++){draw();const d=rx.getImageData(W/4,raw.height/4,W/2,raw.height/2).data;let v=0;for(let i=0;i<d.length-8;i+=16)v+=Math.abs(d[i+1]-d[i+9]);if(v>score){score=v;best=rx.getImageData(0,0,W,raw.height)}await new Promise(r=>setTimeout(r,60))}
  rx.putImageData(best,0,0);
@@ -336,15 +350,15 @@ function render(){
 async function editar(r){
  if(!busy)antes={z,ratio,mode};busy=true;stop();rec=r;divisor=0;$('gal').hidden=true;$('cam').hidden=$('panel').hidden=$('zoom').hidden=$('tip').hidden=$('sun').hidden=true;$('res').hidden=false;
  $('guide').getContext('2d').clearRect(0,0,W,9999);ori=await createImageBitmap(r.orig);ia=r.ia?await createImageBitmap(r.ia):null;
- $('forca').value=r.forca;$('edit').hidden=!ia;$('melhorar').textContent=ia?'Refazer':'Melhorar';$('fav').textContent=r.fav?'★':'☆';render();
+ $('forca').value=r.forca;$('estilo').value=r.estilo||'auto';$('edit').hidden=!ia;$('melhorar').textContent=ia?'Refazer':'Melhorar';$('fav').textContent=r.fav?'★':'☆';render();
 }
 async function melhorar(){
- const r=rec; $('melhorar').disabled=true;z=r.z;ratio=r.ratio;mode=r.mode;particles();msg('Processando…');const err=[];let fim='A IA falhou; a foto está guardada. ';
+ const r=rec; $('melhorar').disabled=true;z=r.z;ratio=r.ratio;mode=r.mode;cena=r.cena||{};estilo=r.estilo||'auto';particles();msg('Processando…');const err=[];let fim='A IA falhou; a foto está guardada. ';
  try{const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm'),base=await createImageBitmap(r.orig);
   for(const fn of left()?[servidor]:[servidor,flux,qwen]){try{const res=await fetch(await fn(Client,handle_file,r.orig));if(!res.ok)throw new Error('download');const i=await createImageBitmap(await res.blob());
-    if(!fiel(base,i)){fim='A IA tentou mudar o cenário; mantive a original.';break}
-    const k=mk(base.width,base.height),o=k.getContext('2d',{willReadFrequently:true});o.drawImage(base,0,0);const ref=stats(o.getImageData(0,0,k.width,k.height).data);ref.c*=MODOS[r.mode]?.[1]||1;
-    o.drawImage(i,0,0,k.width,k.height);const im=o.getImageData(0,0,k.width,k.height);tom(im.data,ref);o.putImageData(im,0,0);
+    const livre=look()!=='natural';if(!fiel(base,i,livre?.13:.08)){fim='A IA tentou mudar o cenário; mantive a original.';break}
+    const k=mk(base.width,base.height),o=k.getContext('2d',{willReadFrequently:true});o.drawImage(base,0,0);const ref=stats(o.getImageData(0,0,k.width,k.height).data);ref.c*=(MODOS[r.mode]?.[1]||1)*ESTILOS[look()][1];
+    o.drawImage(i,0,0,k.width,k.height);const im=o.getImageData(0,0,k.width,k.height);tom(im.data,ref,livre?0:.6);if(look()==='pb')for(let j=0;j<im.data.length;j+=4)im.data[j]=im.data[j+1]=im.data[j+2]=im.data[j]*.3+im.data[j+1]*.59+im.data[j+2]*.11;o.putImageData(im,0,0);
     r.ia=await toBlob(k);if(fn===servidor){until=0;save('iaAteToken',0)}await gravar(r);if(Date.now()-load('iaPrimeira')>864e5)save('iaPrimeira',Date.now());fim=(fn===servidor?'Pronta, com o seu token.':'Pronta, pelo acesso anônimo.')+' Arraste o dedo para comparar.';break}catch(e){err.push(e?.message||'falha')}}
  }catch(e){err.push('sem conexão')}
  calm();$('melhorar').disabled=false;const t=err.join(' ');if(!r.ia&&/quota|exceeded/i.test(err[0]||''))fim+=quota(err[0]);else if(!r.ia&&err[0])fim+=err[0].slice(0,80);
@@ -365,8 +379,8 @@ $('shot').onclick=async()=>{
  if(busy||!(still||vid.videoWidth))return;sensors();
  if(mode==='video')return video();
  for(let n=delay;n>0;n--){msg(n+'…');await new Promise(r=>setTimeout(r,1000))}
- busy=true;seq++;antes={z,ratio,mode};if(still)draw();else await burst();
- const r={id:Date.now(),orig:await toBlob(raw),z,ratio,mode,forca:80,fav:false};
+ document.querySelector('.f').classList.add('blink');setTimeout(()=>document.querySelector('.f').classList.remove('blink'),300);busy=true;seq++;antes={z,ratio,mode};if(still)draw();else await burst();
+ const r={id:Date.now(),orig:await toBlob(raw),z,ratio,mode,forca:80,cena:medir(),estilo:$('estilo').value,fav:false};
  if(mode==='retrato'&&seg&&retrato()){mask=null;segment(raw);if(mask){r.mask=mask.getContext('2d').getImageData(0,0,mask.width,mask.height);r.ap=$('ap').value}}
  await gravar(r);$('thumb').src=url(r.orig);await editar(r);
  if(useAI)await melhorar();else msg('Guardada. Toque em Melhorar quando quiser.');
@@ -380,7 +394,7 @@ async function galeria(){
 $('thumb').onclick=galeria;$('fechar').onclick=()=>$('gal').hidden=true;$('imp').onclick=()=>{$('gal').hidden=true;if(!$('res').hidden)$('back').click();$('file').click()};
 $('favs').onclick=()=>{soFav=!soFav;$('favs').classList.toggle('on',soFav);galeria()};
 $('forca').oninput=e=>{rec.forca=+e.target.value;divisor=0;render()};$('forca').onchange=()=>gravar(rec);
-$('melhorar').onclick=melhorar;$('fav').onclick=()=>{rec.fav=!rec.fav;$('fav').textContent=rec.fav?'★':'☆';gravar(rec)};
+$('melhorar').onclick=melhorar;$('estilo').onchange=()=>{if(!$('res').hidden&&rec){rec.estilo=$('estilo').value;gravar(rec);msg('Estilo trocado. Toque em '+$('melhorar').textContent+'.')}};$('fav').onclick=()=>{rec.fav=!rec.fav;$('fav').textContent=rec.fav?'★':'☆';gravar(rec)};
 $('del').onclick=async()=>{if(!confirm('Apagar esta foto?'))return;memoria.delete(rec.id);try{await op('readwrite',o=>o.delete(rec.id))}catch{}$('back').click()};
 const arrasta=e=>{if($('res').hidden||!e.buttons&&e.type==='pointermove')return;const r=c.getBoundingClientRect();divisor=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));render()};
 document.querySelector('.f').addEventListener('pointerdown',arrasta);document.querySelector('.f').addEventListener('pointermove',arrasta);
@@ -396,4 +410,3 @@ function fit(){const v=$('view'),a=c.width/c.height,w=Math.min(v.clientWidth,v.c
 new ResizeObserver(fit).observe($('view'));new MutationObserver(fit).observe(c,{attributes:true});
 size();fit();start();
 </script></body></html>
-
