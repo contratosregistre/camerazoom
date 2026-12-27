@@ -168,13 +168,13 @@ function overlay(){
 }
 $('tip').onclick=()=>{sensors();tap=null;auto=false;box=null;setTimeout(makePlan,300)};
 const load=k=>{try{return +localStorage.getItem(k)||0}catch{return 0}},save=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
-let until=load('iaAte');
+let until=load('iaAteToken');
 function left(){const t=Math.max(0,until-Date.now())/1000|0,h=t/3600|0,m=(t%3600)/60|0,p=n=>String(n).padStart(2,'0');return t?(h?`${h}h${p(m)}`:`${m}:${p(t%60)}`):''}
 setInterval(()=>{const t=left();$('ai').textContent=t?'IA '+t:'IA';$('ai').style.width=t?'auto':'34px';$('ai').style.padding=t?'0 10px':'0';$('ai').style.borderRadius=t?'17px':'50%'},1000);
 function quota(text){
  const m=text.match(/(?:try again|retry) in (?:(\d+) days?,? )?(\d+):(\d+):(\d+)/i),first=load('iaPrimeira');
  until=m?Date.now()+((+m[1]||0)*86400+ +m[2]*3600+ +m[3]*60+ +m[4])*1000:(first&&first+864e5>Date.now()?first+864e5:Date.now()+864e5);
- save('iaAte',until);return (m?'Próxima foto com IA em ':'Cota da IA esgotada. Previsão: ')+left()+'. Toque em IA duas vezes para tentar antes.';
+ save('iaAteToken',until);return (m?'Próxima foto com IA em ':'Cota da IA esgotada. Previsão: ')+left()+'. Toque em IA duas vezes para tentar antes.';
 }
 let last=0,seen=0,turn=0;
 (function loop(t){
@@ -240,7 +240,7 @@ document.querySelector('[data-m=retrato]').addEventListener('click',()=>panel('a
 $('more').addEventListener('click',()=>{if($('tray').style.display==='flex'&&mode==='retrato'){mode='foto';[...$('modes').children].forEach((o,i)=>o.className=i?'':'on');panel('modes')}});
 $('timer').onclick=()=>{delay={0:3,3:10,10:0}[delay];$('timer').textContent=delay+'s'};
 const toggle=(id,fn)=>$(id).onclick=()=>{$(id).classList.toggle('on',fn());sensors()};
-toggle('grid',()=>grid=!grid);$('grid').classList.add('on');toggle('stab',()=>(ox=oy=0,stab=!stab));toggle('guia',()=>guide=!guide);toggle('ai',()=>{useAI=!useAI;if(useAI){until=0;save('iaAte',0)}return useAI});
+toggle('grid',()=>grid=!grid);$('grid').classList.add('on');toggle('stab',()=>(ox=oy=0,stab=!stab));toggle('guia',()=>guide=!guide);toggle('ai',()=>{useAI=!useAI;if(useAI){until=0;save('iaAteToken',0)}return useAI});
 let asked=false;
 function sensors(){
  if(asked)return;asked=true;
@@ -339,16 +339,15 @@ async function editar(r){
  $('forca').value=r.forca;$('edit').hidden=!ia;$('melhorar').textContent=ia?'Refazer':'Melhorar';$('fav').textContent=r.fav?'★':'☆';render();
 }
 async function melhorar(){
- const r=rec;if(left()){msg('Guardada. Próxima foto com IA em '+left()+'.');return}
- $('melhorar').disabled=true;z=r.z;ratio=r.ratio;mode=r.mode;particles();msg('Processando…');const err=[];let fim='A IA falhou; a foto está guardada. ';
+ const r=rec; $('melhorar').disabled=true;z=r.z;ratio=r.ratio;mode=r.mode;particles();msg('Processando…');const err=[];let fim='A IA falhou; a foto está guardada. ';
  try{const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm'),base=await createImageBitmap(r.orig);
-  for(const fn of[servidor,flux,qwen]){try{const res=await fetch(await fn(Client,handle_file,r.orig));if(!res.ok)throw new Error('download');const i=await createImageBitmap(await res.blob());
+  for(const fn of left()?[servidor]:[servidor,flux,qwen]){try{const res=await fetch(await fn(Client,handle_file,r.orig));if(!res.ok)throw new Error('download');const i=await createImageBitmap(await res.blob());
     if(!fiel(base,i)){fim='A IA tentou mudar o cenário; mantive a original.';break}
     const k=mk(base.width,base.height),o=k.getContext('2d',{willReadFrequently:true});o.drawImage(base,0,0);const ref=stats(o.getImageData(0,0,k.width,k.height).data);ref.c*=MODOS[r.mode]?.[1]||1;
     o.drawImage(i,0,0,k.width,k.height);const im=o.getImageData(0,0,k.width,k.height);tom(im.data,ref);o.putImageData(im,0,0);
-    r.ia=await toBlob(k);await gravar(r);if(Date.now()-load('iaPrimeira')>864e5)save('iaPrimeira',Date.now());fim='Pronta. Arraste o dedo na foto para comparar.';break}catch(e){err.push(e?.message||'falha')}}
+    r.ia=await toBlob(k);if(fn===servidor){until=0;save('iaAteToken',0)}await gravar(r);if(Date.now()-load('iaPrimeira')>864e5)save('iaPrimeira',Date.now());fim=(fn===servidor?'Pronta, com o seu token.':'Pronta, pelo acesso anônimo.')+' Arraste o dedo para comparar.';break}catch(e){err.push(e?.message||'falha')}}
  }catch(e){err.push('sem conexão')}
- calm();$('melhorar').disabled=false;const t=err.join(' ');if(!r.ia&&/quota|limit/i.test(t))fim+=quota(t);else if(!r.ia&&err[0])fim+=err[0].slice(0,80);
+ calm();$('melhorar').disabled=false;const t=err.join(' ');if(!r.ia&&/quota|exceeded/i.test(err[0]||''))fim+=quota(err[0]);else if(!r.ia&&err[0])fim+=err[0].slice(0,80);
  if(rec===r&&!$('res').hidden){await editar(r);msg(fim)}
 }
 function video(){
@@ -397,3 +396,4 @@ function fit(){const v=$('view'),a=c.width/c.height,w=Math.min(v.clientWidth,v.c
 new ResizeObserver(fit).observe($('view'));new MutationObserver(fit).observe(c,{attributes:true});
 size();fit();start();
 </script></body></html>
+
