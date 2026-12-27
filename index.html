@@ -269,7 +269,16 @@ function particles(){
 }
 function calm(){cancelAnimationFrame(anim);g.clearRect(0,0,384,512)}
 const toBlob=cv=>new Promise(ok=>cv.toBlob(ok,'image/jpeg',.95));
-const pedido=()=>'Restore sharpness and natural texture of this exact photograph. Keep the background exactly as it is: same walls, furniture, objects, text and lights in the same places. Do not add, remove, replace or invent anything. Keep the same people, faces, pose, framing and colors. Do not add blur or bokeh.';
+// estilo inspirado na Canon R9 (APS-C): a lente simulada acompanha o zoom
+const lente=()=>z<.8?'RF-S 10-18mm':z<1.6?'RF 16mm f/2.8':z<2.6?'RF 35mm f/1.8':z<4?'RF 50mm f/1.8':z<8?'RF 85mm f/2':'RF 100-400mm';
+const pedido=()=>`Restore sharpness and natural texture of this exact photograph, rendered like an unedited shot from a Canon EOS R9 with a Canon ${lente()} lens: true-to-life neutral colors, realistic skin tones, moderate contrast, soft highlight roll-off. No HDR look, no oversaturation, no oversharpening. Keep the background exactly as it is, with the same walls, furniture, objects, text and lights in the same places. Do not add, remove, replace or invent anything. Keep the same people, faces, pose, framing and colors. Do not add blur or bokeh.`;
+// devolve ao resultado a cor, o brilho e o contraste da foto original
+function stats(d){let l=0,l2=0,c=0,n=0;for(let i=0;i<d.length;i+=16){const y=d[i]*.3+d[i+1]*.59+d[i+2]*.11;l+=y;l2+=y*y;c+=Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]);n++}l/=n;return{l,sd:Math.sqrt(Math.max(0,l2/n-l*l)),c:c/n}}
+function tom(d,ref){
+ const a=stats(d),sat=Math.min(1,ref.c*1.05/(a.c||1)),k=Math.max(.85,Math.min(1,ref.sd*1.05/(a.sd||1))),m=a.l+(ref.l-a.l)*.6;
+ for(let i=0;i<d.length;i+=4){const y=d[i]*.3+d[i+1]*.59+d[i+2]*.11,base=m+(y-a.l)*k;for(let j=0;j<3;j++)d[i+j]=base+(d[i+j]-y)*sat}
+}
+function natural(){const im=x.getImageData(0,0,c.width,c.height);tom(im.data,stats(rx.getImageData(0,0,raw.width,raw.height).data));x.putImageData(im,0,0)}
 // recusa resultado da IA que mudou o cenário (compara luz e sombra em miniatura)
 function fiel(a,b){
  const mini=i=>{const m=mk(192,256),n=mk(48,64),o=n.getContext('2d',{willReadFrequently:true});m.getContext('2d').drawImage(i,0,0,192,256);o.imageSmoothingQuality='high';o.drawImage(m,0,0,48,64);const d=o.getImageData(0,0,48,64).data,v=[];for(let k=0;k<d.length;k+=4)v.push((d[k]+d[k+1]+d[k+2])/3);const md=v.reduce((s,q)=>s+q)/v.length,sd=Math.sqrt(v.reduce((s,q)=>s+(q-md)**2,0)/v.length)+1;return v.map(q=>(q-md)/sd)};
@@ -302,9 +311,9 @@ $('shot').onclick=async()=>{
  else if(useAI){
   particles();msg('Processando…');const err=[];let done=false,mudou=false;
   try{const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm');
-   for(const fn of[flux,qwen]){try{const r=await fetch(await fn(Client,handle_file,input));if(!r.ok)throw new Error('download');const b=await r.blob(),i=await createImageBitmap(b);if(!fiel(raw,i)){mudou=true;break}c.width=i.width;c.height=i.height;x.drawImage(i,0,0);blob=b;done=true;if(Date.now()-load('iaPrimeira')>864e5)save('iaPrimeira',Date.now());break}catch(e){err.push(e?.message||'falha')}}
+   for(const fn of[flux,qwen]){try{const r=await fetch(await fn(Client,handle_file,input));if(!r.ok)throw new Error('download');const b=await r.blob(),i=await createImageBitmap(b);if(!fiel(raw,i)){mudou=true;break}c.width=i.width;c.height=i.height;x.drawImage(i,0,0);natural();blob=await toBlob(c);done=true;if(Date.now()-load('iaPrimeira')>864e5)save('iaPrimeira',Date.now());break}catch(e){err.push(e?.message||'falha')}}
   }catch(e){err.push('sem conexão')}
-  calm();note=done?'Foto refeita por IA. Detalhes podem ter sido recriados.':'A IA falhou; esta é a original. '+(/quota|limit/i.test(err.join())?'':err[0]);if(!done&&/quota|limit/i.test(err.join()))note='Esta é a original. '+quota(err.join(' '));
+  calm();note=done?`Feita por IA, estilo R9 com ${lente()} (simulado). Confira os detalhes.`:'A IA falhou; esta é a original. '+(/quota|limit/i.test(err.join())?'':err[0]);if(!done&&/quota|limit/i.test(err.join()))note='Esta é a original. '+quota(err.join(' '));
   if(mudou)note='A IA tentou mudar o cenário, então mantive a foto original.';
  }
  if(mode==='retrato'&&seg&&retrato()){const k=mk(c.width,c.height);k.getContext('2d').drawImage(c,0,0);segment(k);if(mask){portrait(k,c);blob=await toBlob(c)}}
