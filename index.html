@@ -19,19 +19,25 @@ footer{height:104px;display:flex;align-items:center;justify-content:space-betwee
 #thumb{width:52px;height:52px;border-radius:8px;object-fit:cover;background:#1c1c1e}
 #shot{width:74px;height:74px;background:none;border:4px solid #fff;padding:3px}#shot::after{content:"";display:block;height:100%;border-radius:50%;background:#fff}#shot:active::after{transform:scale(.86)}
 .act{width:auto;flex:1;margin:0 5px;border-radius:24px}
+#modes{display:flex;max-width:100%;overflow-x:auto}#shot.v::after{background:#ff3b30}#shot.rec::after{border-radius:8px;transform:scale(.6)}
+#edit{display:flex;gap:10px;align-items:center;padding:0 24px}#edit input{flex:1;accent-color:#ffd60a}
+#gal{position:fixed;inset:0;background:#000;z-index:5;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom)}#grade{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;align-content:start}
+#grade div{position:relative;aspect-ratio:3/4}#grade img,#grade video{width:100%;height:100%;object-fit:cover}#grade span{position:absolute;right:4px;bottom:4px;text-shadow:0 0 4px #000}#gal nav{display:flex;gap:6px;padding:8px 0}
 </style></head><body>
 <header><button id="flash" aria-label="Flash">⚡︎</button><button id="more" aria-label="Ajustes">︿</button><button id="ai" class="on">IA</button></header>
 <div id="view"><div class="f"><canvas id="c"></canvas><canvas id="guide"></canvas><canvas id="fx" width="384" height="512"></canvas>
 <input id="sun" type="range" min="-2" max="2" step=".1" value="0" aria-label="Brilho" hidden><div id="tip" hidden></div><div id="zoom"></div></div></div>
 <p id="msg" role="status"></p>
 <div id="panel">
-<div id="modes"><button data-m="foto" class="on">FOTO</button><button data-m="retrato">RETRATO</button><button data-m="quad">QUADRADO</button></div>
+<div id="modes"><button data-m="foto" class="on">FOTO</button><button data-m="retrato">RETRATO</button><button data-m="quad">QUADRADO</button><button data-m="produto">PRODUTO</button><button data-m="comida">COMIDA</button><button data-m="paisagem">PAISAGEM</button><button data-m="documento">DOCUMENTO</button><button data-m="macro">MACRO</button><button data-m="video">VÍDEO</button></div>
 <div id="tray" hidden style="display:flex;gap:10px"><button id="asp">4:3</button><button id="evb">±</button><button id="timer">0s</button><button id="grid">▦</button><button id="stab">≋</button><button id="guia" class="on">➤</button></div>
 <input id="ev" type="range" min="-2" max="2" step=".1" value="0" aria-label="Exposição" hidden>
 <input id="ap" type="range" min="0" max="10" value="7" aria-label="Abertura" hidden>
 </div>
 <footer id="cam"><img id="thumb" alt="Abrir álbum"><button id="shot" aria-label="Tirar foto"></button><button id="flip" aria-label="Trocar câmera">⟲</button></footer>
-<footer id="res" hidden><button class="act" id="back">Nova foto</button><button class="act" id="cmp">Ver original</button><button class="act on" id="save">Salvar</button></footer>
+<div id="edit" hidden>IA<input id="forca" type="range" min="0" max="100" value="80" aria-label="Intensidade da IA"><b id="pct"></b></div>
+<footer id="res" hidden><button class="act" id="back">Câmera</button><button class="act" id="melhorar">Melhorar</button><button id="fav" aria-label="Favorita">☆</button><button id="del" aria-label="Apagar">🗑</button><button class="act on" id="save">Salvar</button></footer>
+<div id="gal" hidden><nav><button class="act" id="fechar">Fechar</button><button class="act" id="favs">Favoritas</button><button class="act" id="imp">Do celular</button></nav><div id="grade"></div></div>
 <input id="file" type="file" accept="image/*" hidden>
 <script>
 const $=i=>document.getElementById(i),mk=(w,h)=>{const k=document.createElement('canvas');k.width=w;k.height=h;return k};
@@ -130,7 +136,7 @@ async function makePlan(){
   const person=sub.n==='person';
   let fx=sub.x,fy=sub.y,note='';
   if(person){const lm=pose?pose.detect(shrink()).landmarks[0]:null;fy=lm?(lm[2].y+lm[5].y)/2:sub.y-sub.h*.38;fx=lm?lm[0].x:sub.x}
-  const others=last.filter(o=>stays(o)&&o.n!=='person'&&o.w*o.h>.01&&o.w*o.h<.6),best=compose(fx,fy,person,others,cells()),gx=fx-best.dx,gy=fy-best.dy,ang=(u,t)=>Math.atan((u-.5)*2*t)*rad,area=sub.w*sub.h;
+  const others=last.filter(o=>stays(o)&&o.n!=='person'&&o.w*o.h>.01&&o.w*o.h<.6),best=compose(fx,fy,person,others,cells()),centro=['produto','comida','documento','macro'].includes(mode),gx=centro?.5:fx-best.dx,gy=centro?.5:fy-best.dy,ang=(u,t)=>Math.atan((u-.5)*2*t)*rad,area=sub.w*sub.h;
   if(!sub.scene&&area<.08)note=` · use ${Math.min(5,Math.max(1,z)*Math.sqrt(.22/area)).toFixed(1)}× ou aproxime-se`;
   else if(area>.8&&!sub.scene)note=' · afaste um pouco';
   box=sub;auto=!tap;
@@ -229,7 +235,7 @@ $('more').onclick=()=>{const open=$('modes').hidden&&mode!=='retrato'||$('tray')
 $('evb').onclick=()=>panel('ev');
 function setAsp(n){$('asp').textContent=n;ratio={'4:3':.75,'1:1':1,'16:9':.5625}[n];tap=null;size()}
 $('asp').onclick=()=>setAsp({'4:3':'16:9','16:9':'1:1','1:1':'4:3'}[$('asp').textContent]);
-[...$('modes').children].forEach(b=>b.onclick=()=>{mode=b.dataset.m;[...$('modes').children].forEach(o=>o.className=o===b?'on':'');setAsp(mode==='quad'?'1:1':'4:3');if(mode==='retrato')msg('Toque no objeto. O controle ajusta o desfoque; toque em ︿ para sair.')});
+[...$('modes').children].forEach(b=>b.onclick=()=>{mode=b.dataset.m;[...$('modes').children].forEach(o=>o.className=o===b?'on':'');setAsp(mode==='quad'?'1:1':mode==='video'?'16:9':'4:3');$('shot').className=mode==='video'?'v':'';if(mode==='video'&&!stab)$('stab').click();if(mode==='retrato')msg('Toque no objeto. O controle ajusta o desfoque; toque em ︿ para sair.')});
 document.querySelector('[data-m=retrato]').addEventListener('click',()=>panel('ap'));
 $('more').addEventListener('click',()=>{if($('tray').style.display==='flex'&&mode==='retrato'){mode='foto';[...$('modes').children].forEach((o,i)=>o.className=i?'':'on');panel('modes')}});
 $('timer').onclick=()=>{delay={0:3,3:10,10:0}[delay];$('timer').textContent=delay+'s'};
@@ -271,7 +277,8 @@ function calm(){cancelAnimationFrame(anim);g.clearRect(0,0,384,512)}
 const toBlob=cv=>new Promise(ok=>cv.toBlob(ok,'image/jpeg',.95));
 // estilo inspirado na Canon R9 (APS-C): a lente simulada acompanha o zoom
 const lente=()=>z<.8?'RF-S 10-18mm':z<1.6?'RF 16mm f/2.8':z<2.6?'RF 35mm f/1.8':z<4?'RF 50mm f/1.8':z<8?'RF 85mm f/2':'RF 100-400mm';
-const pedido=()=>`Restore sharpness and natural texture of this exact photograph, rendered like an unedited shot from a Canon EOS R9 with a Canon ${lente()} lens: true-to-life neutral colors, realistic skin tones, moderate contrast, soft highlight roll-off. No HDR look, no oversaturation, no oversharpening. Keep the background exactly as it is, with the same walls, furniture, objects, text and lights in the same places. Do not add, remove, replace or invent anything. Keep the same people, faces, pose, framing and colors. Do not add blur or bokeh.`;
+const MODOS={produto:['Product photo: clean, crisp edges, accurate colors and materials.',1],comida:['Food photo: appetizing natural colors and texture.',1.12],paisagem:['Landscape photo: everything sharp from front to horizon, natural sky and greenery.',1.08],documento:['Document scan: flat, evenly lit, perfectly legible text; never change any letter or number.',.9],macro:['Close-up macro detail: fine real surface texture.',1]};
+const pedido=()=>(MODOS[mode]?MODOS[mode][0]+' ':'')+`Restore sharpness and natural texture of this exact photograph, rendered like an unedited shot from a Canon EOS R9 with a Canon ${lente()} lens: true-to-life neutral colors, realistic skin tones, moderate contrast, soft highlight roll-off. No HDR look, no oversaturation, no oversharpening. Keep the background exactly as it is, with the same walls, furniture, objects, text and lights in the same places. Do not add, remove, replace or invent anything. Keep the same people, faces, pose, framing and colors. Do not add blur or bokeh.`;
 // devolve ao resultado a cor, o brilho e o contraste da foto original
 function stats(d){let l=0,l2=0,c=0,n=0;for(let i=0;i<d.length;i+=16){const y=d[i]*.3+d[i+1]*.59+d[i+2]*.11;l+=y;l2+=y*y;c+=Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]);n++}l/=n;return{l,sd:Math.sqrt(Math.max(0,l2/n-l*l)),c:c/n}}
 function tom(d,ref){
@@ -312,32 +319,79 @@ async function burst(){
  for(let n=0;n<6;n++){draw();const d=rx.getImageData(W/4,raw.height/4,W/2,raw.height/2).data;let v=0;for(let i=0;i<d.length-8;i+=16)v+=Math.abs(d[i+1]-d[i+9]);if(v>score){score=v;best=rx.getImageData(0,0,W,raw.height)}await new Promise(r=>setTimeout(r,60))}
  rx.putImageData(best,0,0);
 }
+// galeria guardada no aparelho (IndexedDB)
+let db,rec=null,ori,ia,divisor=0,antes,soFav=false,gravador=null,urls=[];const memoria=new Map();
+const abrir=new Promise(ok=>{try{const r=indexedDB.open('camera',1);r.onupgradeneeded=()=>r.result.createObjectStore('fotos',{keyPath:'id'});r.onsuccess=()=>{db=r.result;ok()};r.onerror=ok}catch{ok()}});
+const op=(modo,fn)=>new Promise((ok,no)=>{const t=db.transaction('fotos',modo),r=fn(t.objectStore('fotos'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)});
+async function gravar(r){memoria.set(r.id,r);try{await abrir;await op('readwrite',o=>o.put(r))}catch{msg('Sem espaço para guardar: salve a foto no celular agora.')}}
+async function listar(){await abrir;let l=[];try{l=await op('readonly',o=>o.getAll())}catch{}const m=new Map(l.map(r=>[r.id,r]));memoria.forEach((v,k)=>m.set(k,v));return[...m.values()].sort((a,b)=>b.id-a.id)}
+const url=b=>{const u=URL.createObjectURL(b);urls.push(u);return u};
+function render(){
+ const w=ori.width,h=ori.height,k=rec.forca/100;if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+ x.drawImage(ori,0,0);if(ia){x.globalAlpha=k;x.drawImage(ia,0,0,w,h);x.globalAlpha=1}
+ if(rec.mask){mask=mk(rec.mask.width,rec.mask.height);mask.getContext('2d').putImageData(rec.mask,0,0);$('ap').value=rec.ap;const t=mk(w,h);t.getContext('2d').drawImage(c,0,0);portrait(t,c)}
+ if(divisor>0){const p=divisor*w;x.drawImage(ori,0,0,p,h,0,0,p,h);x.fillStyle='#ffd60a';x.fillRect(p-2,0,4,h)}
+ $('pct').textContent=rec.forca+'%';
+}
+async function editar(r){
+ if(!busy)antes={z,ratio,mode};busy=true;stop();rec=r;divisor=0;$('gal').hidden=true;$('cam').hidden=$('panel').hidden=$('zoom').hidden=$('tip').hidden=$('sun').hidden=true;$('res').hidden=false;
+ $('guide').getContext('2d').clearRect(0,0,W,9999);ori=await createImageBitmap(r.orig);ia=r.ia?await createImageBitmap(r.ia):null;
+ $('forca').value=r.forca;$('edit').hidden=!ia;$('melhorar').textContent=ia?'Refazer':'Melhorar';$('fav').textContent=r.fav?'★':'☆';render();
+}
+async function melhorar(){
+ const r=rec;if(left()){msg('Guardada. Próxima foto com IA em '+left()+'.');return}
+ $('melhorar').disabled=true;z=r.z;ratio=r.ratio;mode=r.mode;particles();msg('Processando…');const err=[];let fim='A IA falhou; a foto está guardada. ';
+ try{const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm'),base=await createImageBitmap(r.orig);
+  for(const fn of[servidor,flux,qwen]){try{const res=await fetch(await fn(Client,handle_file,r.orig));if(!res.ok)throw new Error('download');const i=await createImageBitmap(await res.blob());
+    if(!fiel(base,i)){fim='A IA tentou mudar o cenário; mantive a original.';break}
+    const k=mk(base.width,base.height),o=k.getContext('2d',{willReadFrequently:true});o.drawImage(base,0,0);const ref=stats(o.getImageData(0,0,k.width,k.height).data);ref.c*=MODOS[r.mode]?.[1]||1;
+    o.drawImage(i,0,0,k.width,k.height);const im=o.getImageData(0,0,k.width,k.height);tom(im.data,ref);o.putImageData(im,0,0);
+    r.ia=await toBlob(k);await gravar(r);if(Date.now()-load('iaPrimeira')>864e5)save('iaPrimeira',Date.now());fim='Pronta. Arraste o dedo na foto para comparar.';break}catch(e){err.push(e?.message||'falha')}}
+ }catch(e){err.push('sem conexão')}
+ calm();$('melhorar').disabled=false;const t=err.join(' ');if(!r.ia&&/quota|limit/i.test(t))fim+=quota(t);else if(!r.ia&&err[0])fim+=err[0].slice(0,80);
+ if(rec===r&&!$('res').hidden){await editar(r);msg(fim)}
+}
+function video(){
+ if(gravador){gravador.stop();return}
+ if(!window.MediaRecorder||!c.captureStream){msg('Este navegador não grava vídeo.');return}
+ const partes=[],fluxo=c.captureStream(30);
+ navigator.mediaDevices.getUserMedia({audio:true}).catch(()=>null).then(som=>{
+  som?.getAudioTracks().forEach(t=>fluxo.addTrack(t));gravador=new MediaRecorder(fluxo);const capa=toBlob(c);
+  gravador.ondataavailable=e=>partes.push(e.data);
+  gravador.onstop=async()=>{const tipo=gravador.mimeType||'video/mp4';gravador=null;fluxo.getTracks().forEach(t=>t.stop());$('shot').classList.remove('rec');await gravar({id:Date.now(),video:new Blob(partes,{type:tipo}),orig:await capa});msg('Vídeo na galeria.')};
+  gravador.start();$('shot').classList.add('rec');msg('Gravando… toque para parar');
+ });
+}
 $('shot').onclick=async()=>{
  if(busy||!(still||vid.videoWidth))return;sensors();
+ if(mode==='video')return video();
  for(let n=delay;n>0;n--){msg(n+'…');await new Promise(r=>setTimeout(r,1000))}
- busy=true;seq++;if(still)draw();else await burst();stop();$('guide').getContext('2d').clearRect(0,0,W,c.height);$('tip').hidden=$('sun').hidden=true;
- x.drawImage(raw,0,0);orig=x.getImageData(0,0,c.width,c.height);const input=await toBlob(raw);blob=input;let note='Foto pronta.';
- if(useAI&&left())note='Foto sem IA. Próxima foto com IA em '+left()+'.';
- else if(useAI){
-  particles();msg('Processando…');const err=[];let done=false,mudou=false;
-  try{const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm');
-   for(const fn of[servidor,flux,qwen]){try{const r=await fetch(await fn(Client,handle_file,input));if(!r.ok)throw new Error('download');const b=await r.blob(),i=await createImageBitmap(b);if(!fiel(raw,i)){mudou=true;break}c.width=i.width;c.height=i.height;x.drawImage(i,0,0);natural();blob=await toBlob(c);done=true;if(Date.now()-load('iaPrimeira')>864e5)save('iaPrimeira',Date.now());break}catch(e){err.push(e?.message||'falha')}}
-  }catch(e){err.push('sem conexão')}
-  calm();note=done?`Feita por IA, estilo R9 com ${lente()} (simulado). Confira os detalhes.`:'A IA falhou; esta é a original. '+(/quota|limit/i.test(err.join())?'':err[0]);if(!done&&/quota|limit/i.test(err.join()))note='Esta é a original. '+quota(err.join(' '));
-  if(mudou)note='A IA tentou mudar o cenário, então mantive a foto original.';
- }
- if(mode==='retrato'&&seg&&retrato()){const k=mk(c.width,c.height);k.getContext('2d').drawImage(c,0,0);segment(k);if(mask){portrait(k,c);blob=await toBlob(c)}}
- msg(note);result=x.getImageData(0,0,c.width,c.height);$('thumb').src=URL.createObjectURL(blob);$('cam').hidden=$('panel').hidden=$('zoom').hidden=true;$('res').hidden=false;
+ busy=true;seq++;antes={z,ratio,mode};if(still)draw();else await burst();
+ const r={id:Date.now(),orig:await toBlob(raw),z,ratio,mode,forca:80,fav:false};
+ if(mode==='retrato'&&seg&&retrato()){mask=null;segment(raw);if(mask){r.mask=mask.getContext('2d').getImageData(0,0,mask.width,mask.height);r.ap=$('ap').value}}
+ await gravar(r);$('thumb').src=url(r.orig);await editar(r);
+ if(useAI)await melhorar();else msg('Guardada. Toque em Melhorar quando quiser.');
 };
-let showing=false;
-function show(o){showing=o;const im=o?orig:result;c.width=im.width;c.height=im.height;x.putImageData(im,0,0);$('cmp').textContent=o?'Ver resultado':'Ver original'}
-$('cmp').onclick=()=>show(!showing);
-$('back').onclick=()=>{showing=false;$('cmp').textContent='Ver original';size();busy=false;$('cam').hidden=$('panel').hidden=$('zoom').hidden=false;$('res').hidden=true;home();start()};
-$('save').onclick=async()=>{
- const f=new File([blob],`macro-${Date.now()}.${blob.type.includes('png')?'png':blob.type.includes('webp')?'webp':'jpg'}`,{type:blob.type||'image/jpeg'});
- if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')msg('Não abriu o compartilhamento. Segure a imagem para salvar.')}return}
- const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();msg('Foto baixada.');
-};
+async function galeria(){
+ urls.forEach(URL.revokeObjectURL);urls=[];const l=(await listar()).filter(r=>!soFav||r.fav);
+ $('grade').replaceChildren(...l.map(r=>{const d=document.createElement('div'),i=document.createElement('img'),t=document.createElement('span');i.src=url(r.ia||r.orig);t.textContent=(r.fav?'★ ':'')+(r.video?'▶':r.ia?'IA':'');d.append(i,t);
+  d.onclick=async()=>{if(!r.video)return editar(r);if(confirm('Salvar este vídeo no celular? Cancelar para mais opções.'))return enviar(r.video,'video');if(confirm('Apagar o vídeo?')){memoria.delete(r.id);await op('readwrite',o=>o.delete(r.id));galeria()}};return d}));
+ $('gal').hidden=false;
+}
+$('thumb').onclick=galeria;$('fechar').onclick=()=>$('gal').hidden=true;$('imp').onclick=()=>{$('gal').hidden=true;if(!$('res').hidden)$('back').click();$('file').click()};
+$('favs').onclick=()=>{soFav=!soFav;$('favs').classList.toggle('on',soFav);galeria()};
+$('forca').oninput=e=>{rec.forca=+e.target.value;divisor=0;render()};$('forca').onchange=()=>gravar(rec);
+$('melhorar').onclick=melhorar;$('fav').onclick=()=>{rec.fav=!rec.fav;$('fav').textContent=rec.fav?'★':'☆';gravar(rec)};
+$('del').onclick=async()=>{if(!confirm('Apagar esta foto?'))return;memoria.delete(rec.id);try{await op('readwrite',o=>o.delete(rec.id))}catch{}$('back').click()};
+const arrasta=e=>{if($('res').hidden||!e.buttons&&e.type==='pointermove')return;const r=c.getBoundingClientRect();divisor=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));render()};
+document.querySelector('.f').addEventListener('pointerdown',arrasta);document.querySelector('.f').addEventListener('pointermove',arrasta);
+$('back').onclick=()=>{({z,ratio,mode}=antes);size();busy=false;$('cam').hidden=$('panel').hidden=$('zoom').hidden=false;$('res').hidden=$('edit').hidden=true;msg('');home();start()};
+async function enviar(b,nome){
+ const f=new File([b],`${nome}-${Date.now()}.${b.type.includes('mp4')?'mp4':b.type.includes('webm')?'webm':'jpg'}`,{type:b.type});
+ if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')msg('Não abriu o compartilhamento. Tente de novo.')}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();msg('Arquivo baixado.');
+}
+$('save').onclick=async()=>{divisor=0;render();enviar(await toBlob(c),'foto')};
 // a moldura sempre segue a proporção real da imagem
 function fit(){const v=$('view'),a=c.width/c.height,w=Math.min(v.clientWidth,v.clientHeight*a),st=document.querySelector('.f').style;st.width=w+'px';st.height=w/a+'px'}
 new ResizeObserver(fit).observe($('view'));new MutationObserver(fit).observe(c,{attributes:true});
