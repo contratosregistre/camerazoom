@@ -286,6 +286,16 @@ function fiel(a,b){
 }
 // desfoque só em retrato de verdade: pessoa em destaque ou assunto tocado
 const retrato=()=>(box?.n==='person'&&box.h>.35)||(!!tap&&!auto);
+// IA pelo nosso servidor, que guarda o token; o endereço vem de ia.json
+async function servidor(C,H,input){
+ const cfg=await(await fetch('ia.json',{cache:'no-store'})).json();
+ const image=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(input)});
+ const p=await fetch(cfg.url+'/ia',{method:'POST',body:JSON.stringify({image,prompt:pedido(),w:W,h:Math.round(W/ratio/16)*16})});
+ if(!p.ok)throw new Error(await p.text());
+ const{id}=await p.json();
+ for(let n=0;n<80;n++){await new Promise(r=>setTimeout(r,3000));const j=await(await fetch(cfg.url+'/r/'+id)).json();if(j.error)throw new Error(j.error);if(j.done)return cfg.url+'/r/'+id+'/img'}
+ throw new Error('o servidor demorou demais');
+}
 async function flux(Client,handle_file,input){
  const app=await Client.connect('black-forest-labs/FLUX.2-klein-4B'),api=await app.view_api(),ep=['/infer','/generate'].find(n=>api.named_endpoints[n]);
  if(!ep)throw new Error('o servidor mudou a interface');
@@ -311,7 +321,7 @@ $('shot').onclick=async()=>{
  else if(useAI){
   particles();msg('Processando…');const err=[];let done=false,mudou=false;
   try{const{Client,handle_file}=await import('https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/+esm');
-   for(const fn of[flux,qwen]){try{const r=await fetch(await fn(Client,handle_file,input));if(!r.ok)throw new Error('download');const b=await r.blob(),i=await createImageBitmap(b);if(!fiel(raw,i)){mudou=true;break}c.width=i.width;c.height=i.height;x.drawImage(i,0,0);natural();blob=await toBlob(c);done=true;if(Date.now()-load('iaPrimeira')>864e5)save('iaPrimeira',Date.now());break}catch(e){err.push(e?.message||'falha')}}
+   for(const fn of[servidor,flux,qwen]){try{const r=await fetch(await fn(Client,handle_file,input));if(!r.ok)throw new Error('download');const b=await r.blob(),i=await createImageBitmap(b);if(!fiel(raw,i)){mudou=true;break}c.width=i.width;c.height=i.height;x.drawImage(i,0,0);natural();blob=await toBlob(c);done=true;if(Date.now()-load('iaPrimeira')>864e5)save('iaPrimeira',Date.now());break}catch(e){err.push(e?.message||'falha')}}
   }catch(e){err.push('sem conexão')}
   calm();note=done?`Feita por IA, estilo R9 com ${lente()} (simulado). Confira os detalhes.`:'A IA falhou; esta é a original. '+(/quota|limit/i.test(err.join())?'':err[0]);if(!done&&/quota|limit/i.test(err.join()))note='Esta é a original. '+quota(err.join(' '));
   if(mudou)note='A IA tentou mudar o cenário, então mantive a foto original.';
