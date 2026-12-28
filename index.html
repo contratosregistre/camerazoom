@@ -268,21 +268,31 @@ $('flash').onclick=async()=>{try{const tr=stream.getVideoTracks()[0];if(!tr.getC
 $('flip').onclick=()=>{face=face==='user'?'environment':'user';tap=scene=mask=P=null;seq++;cur=face==='environment'?lenses.find(l=>l.base===1)||null:null;z=1;start()};
 $('thumb').onclick=()=>$('file').click();
 $('file').onchange=async e=>{const a=e.target.files[0];e.target.value='';if(!a)return;try{const b=await createImageBitmap(a,{imageOrientation:'from-image'});stop();still=b;tap=scene=mask=null;setZ(1);buttons()}catch{msg('Não consegui abrir essa imagem.')}};
-// ondas de nanopartículas
+// processamento: foto desfocada que se remonta em blocos
 let anim=0;
 function particles(){
- const P=Array.from({length:1400},()=>({x:Math.random()*384,y:Math.random()*512,r:Math.random()*1.6+.4}));
+ cancelAnimationFrame(anim);
+ const W2=384,H2=Math.round(W2*c.height/c.width),N=8,M=Math.round(N*H2/W2),tw=W2/N,th=H2/M;g.canvas.width=W2;g.canvas.height=H2;
+ const foto=mk(W2,H2);foto.getContext('2d').drawImage(c,0,0,W2,H2);
+ const p1=mk(24,Math.round(24*H2/W2)),p2=mk(96,Math.round(96*H2/W2));p1.getContext('2d').drawImage(foto,0,0,p1.width,p1.height);p2.getContext('2d').drawImage(p1,0,0,p2.width,p2.height);
+ const tiles=[];for(let j=0;j<M;j++)for(let i=0;i<N;i++)tiles.push({x:i*tw,y:j*th,d:(i+j)/(N+M)*.65+Math.random()*.18,a:Math.random()*6.28});
  const t0=performance.now();
- (function f(t){
-  const s=(t-t0)/1000;g.clearRect(0,0,384,512);g.fillStyle='#0005';g.fillRect(0,0,384,512);g.globalCompositeOperation='lighter';
-  for(const q of P){
-   const d=Math.hypot(q.x-192,q.y-256),k=Math.max(0,Math.sin(d/28-s*4))**3,dx=Math.sin(q.y/40+s*2)*8*k,dy=Math.cos(q.x/40+s*2)*8*k;
-   g.fillStyle=`hsla(${190+d/5},100%,75%,${.08+k*.9})`;g.beginPath();g.arc(q.x+dx,q.y+dy,q.r*(1+k),0,7);g.fill();
+ (function f(){
+  const s=(performance.now()-t0)/1000,ciclo=(s%3.2)/3.2;
+  g.imageSmoothingQuality='high';g.globalAlpha=1;g.drawImage(p2,0,0,W2,H2);g.fillStyle='#0007';g.fillRect(0,0,W2,H2);
+  for(const t of tiles){
+   const q=Math.max(0,Math.min(1,(ciclo-t.d*.8)/.22)),e=1-(1-q)**3,sai=ciclo>.9?(1-ciclo)/.1:1;if(!q)continue;
+   const dx=Math.cos(t.a)*(1-e)*30,dy=Math.sin(t.a)*(1-e)*30,m=(1-e)*tw*.3;
+   g.globalAlpha=e*sai*.9;g.drawImage(foto,t.x,t.y,tw,th,t.x+dx+m,t.y+dy+m,tw-2*m,th-2*m);
+   g.globalAlpha=(1-e)*sai+.12*sai;g.strokeStyle='#ff8a4c';g.lineWidth=1;g.strokeRect(t.x+dx+m+.5,t.y+dy+m+.5,tw-2*m-1,th-2*m-1);
   }
-  g.globalCompositeOperation='source-over';anim=requestAnimationFrame(f);
- })(t0);
+  g.globalAlpha=1;const cy=H2/2;g.fillStyle='#000c';g.fillRect(52,cy-36,280,72);
+  g.fillStyle='#fff';g.font='600 19px -apple-system,system-ui';g.textAlign='center';g.fillText('Melhorando sua imagem',W2/2,cy-4);
+  g.fillStyle='#fff3';g.fillRect(92,cy+14,200,3);const k=(s*.7)%1;g.fillStyle='#ff8a4c';g.fillRect(92+k*150,cy+14,50,3);
+  anim=requestAnimationFrame(f);
+ })();
 }
-function calm(){cancelAnimationFrame(anim);g.clearRect(0,0,384,512)}
+function calm(){cancelAnimationFrame(anim);g.clearRect(0,0,g.canvas.width,g.canvas.height)}
 const toBlob=cv=>new Promise(ok=>cv.toBlob(ok,'image/jpeg',.95));
 // estilo inspirado na Canon R9 (APS-C): a lente simulada acompanha o zoom
 const lente=()=>z<.8?'RF-S 10-18mm':z<1.6?'RF 16mm f/2.8':z<2.6?'RF 35mm f/1.8':z<4?'RF 50mm f/1.8':z<8?'RF 85mm f/2':'RF 100-400mm';
